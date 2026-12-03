@@ -516,7 +516,7 @@ export default function CheckInPage() {
       const ticket = await checkinApi.replay(reservation.id, {
         tee_slot_id: salidaReplay,
         attended_by_name: atiende.trim(),
-        payments: (soloLlegada ? [] : lineasDePago).map((p) => ({
+        payments: lineasDePago.map((p) => ({
           currency: p.currency,
           amount: p.amount,
           method: p.method,
