@@ -300,6 +300,17 @@ _PASE = {
 }
 
 
+def _mano_bastones(p, idioma: str = "es") -> str:
+    """Lo que el jugador renta, para anotarlo junto a su nombre: «Renta de
+    bastones: zurdo». Vacío si trae sus bastones (o no se anotó)."""
+    mano = str(getattr(p, "club_hand", "") or "").upper()
+    if mano not in ("ZURDO", "DIESTRO"):
+        return ""
+    if idioma == "en":
+        return "Club rental: " + ("left-handed" if mano == "ZURDO" else "right-handed")
+    return "Renta de bastones: " + ("zurdo" if mano == "ZURDO" else "diestro")
+
+
 def cuerpo_pase(reservation) -> tuple[str, str]:
     """Correo del pase. Devuelve (texto plano, HTML).
 
@@ -318,7 +329,10 @@ def cuerpo_pase(reservation) -> tuple[str, str]:
     idioma = _idioma_de(reservation)
     L = _PASE[idioma]
     cuando = _fecha_y_hora(reservation, idioma)
-    jugadores = [p.full_name for p in reservation.players]
+    jugadores = [
+        p.full_name + (f" ({m})" if (m := _mano_bastones(p, idioma)) else "")
+        for p in reservation.players
+    ]
     practica = _es_practica(reservation)
     que = _que_juega(reservation, idioma)
     pago = _pago_en_linea(reservation, idioma)
@@ -356,7 +370,12 @@ def cuerpo_pase(reservation) -> tuple[str, str]:
     )
 
     filas = "".join(
-        f"<tr><td style='padding:7px 0;border-bottom:1px solid #eeece6'>{p.full_name}</td>"
+        f"<tr><td style='padding:7px 0;border-bottom:1px solid #eeece6'>{p.full_name}"
+        + (
+            f"<br><span style='font-size:12px;color:#77756c'>{m}</span>"
+            if (m := _mano_bastones(p, idioma)) else ""
+        )
+        + "</td>"
         f"<td style='padding:7px 0;border-bottom:1px solid #eeece6;color:#77756c;text-align:right'>"
         f"{L['junior'] if p.category == 'INFANTIL' else L['adulto']}</td></tr>"
         for p in reservation.players
@@ -467,7 +486,12 @@ def cuerpo_recibo(reservation) -> tuple[str, str]:
     )
 
     lineas = "".join(
-        f"<tr><td style='padding:6px 0;border-bottom:1px solid #eeece6'>{p.full_name}</td>"
+        f"<tr><td style='padding:6px 0;border-bottom:1px solid #eeece6'>{p.full_name}"
+        + (
+            f"<br><span style='font-size:12px;color:#77756c'>{m}</span>"
+            if (m := _mano_bastones(p)) else ""
+        )
+        + "</td>"
         f"<td style='padding:6px 0;border-bottom:1px solid #eeece6;text-align:right;"
         f"font-family:ui-monospace,monospace'>${money(p.final_rate)}</td></tr>"
         for p in reservation.players

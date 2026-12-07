@@ -325,7 +325,7 @@ export default function ReservationDetailPage() {
 
       <Card title="Jugadores">
         <Table
-          columns={['Jugador', 'Categoría', 'Handicap/GHIN', 'Tarifa', 'PGA', 'Final', 'Llegó']}
+          columns={['Jugador', 'Categoría', 'Handicap/GHIN', 'Bastones', 'Tarifa', 'PGA', 'Final', 'Llegó']}
           rows={reservation.players}
           renderRow={(player) => (
             <tr key={player.id}>
@@ -340,6 +340,16 @@ export default function ReservationDetailPage() {
                   la reserva es de antes de que los dos campos se juntaran. */}
               <td className="px-3 py-2 text-on-surface-variant">
                 {player.handicap || player.ghin || '—'}
+              </td>
+              {/* Lado del set rentado. Vacío = trae sus propios bastones. */}
+              <td className="px-3 py-2 text-on-surface-variant">
+                {player.club_hand === 'ZURDO' ? (
+                  <span className="font-medium text-on-surface">Renta · zurdo</span>
+                ) : player.club_hand === 'DIESTRO' ? (
+                  <span className="font-medium text-on-surface">Renta · diestro</span>
+                ) : (
+                  '—'
+                )}
               </td>
               <td className="px-3 py-2 text-right">{mxn(player.rate_applied)}</td>
               <td className="px-3 py-2 text-right">
