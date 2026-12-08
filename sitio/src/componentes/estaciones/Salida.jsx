@@ -16,7 +16,7 @@
 import { HORARIO, PAR_TOTAL } from '../../datos/campo';
 import { useIdioma } from '../../datos/idioma';
 
-export default function Salida() {
+export default function Salida({ onIr }) {
   const { t } = useIdioma();
 
   return (
@@ -65,6 +65,17 @@ export default function Salida() {
         <Dato termino={t('salida.salidas')} valor={`${HORARIO.primera} – ${HORARIO.ultima}`} />
         <Dato termino={t('salida.diseno')} valor="Agustín Pizá" />
       </dl>
+
+      {/* Acceso rápido: quien ya decidió no tiene que buscar la ventana de
+          reservar en el menú. Lleva a la misma parada que «Reservar tee time»
+          de arriba y de Green Fee. */}
+      <button
+        type="button"
+        onClick={() => onIr('reservar')}
+        className="mt-9 rounded-sm bg-hoja px-8 py-3.5 font-texto text-[0.95rem] font-bold text-sombra-honda shadow-lg shadow-black/30 transition hover:bg-brote focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brote corta:mt-6 corta:py-3"
+      >
+        {t('salida.reservar')}
+      </button>
     </div>
   );
 }

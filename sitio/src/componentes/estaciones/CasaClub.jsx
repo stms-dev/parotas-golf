@@ -11,6 +11,7 @@
  */
 import { contactoDe, enlaceWhatsApp } from '../../datos/campo';
 import { useIdioma } from '../../datos/idioma';
+import { IconoCorreo, IconoWhatsApp } from '../Iconos';
 
 export default function CasaClub({ campo = null }) {
   const { t } = useIdioma();
@@ -34,8 +35,15 @@ export default function CasaClub({ campo = null }) {
         <a
           href={enlace}
           {...(hayTelefono ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-          className="mt-6 inline-block rounded-sm bg-hoja px-7 py-3 font-texto text-[0.95rem] font-bold text-sombra-honda transition hover:bg-brote focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brote"
+          className="mt-6 inline-flex items-center gap-2.5 rounded-sm bg-hoja px-7 py-3 font-texto text-[0.95rem] font-bold text-sombra-honda transition hover:bg-brote focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brote"
         >
+          {/* El ícono dice por dónde contesta el club: WhatsApp si hay
+              teléfono, correo si no. */}
+          {hayTelefono ? (
+            <IconoWhatsApp className="h-[1.2em] w-[1.2em]" />
+          ) : (
+            <IconoCorreo className="h-[1.2em] w-[1.2em]" />
+          )}
           {t('evento.boton')}
         </a>
       )}

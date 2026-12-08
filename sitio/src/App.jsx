@@ -12,6 +12,7 @@
 import { useEffect, useState } from 'react';
 
 import Fondo from './componentes/Fondo';
+import { IconoCorreo, IconoWhatsApp } from './componentes/Iconos';
 import Salida from './componentes/estaciones/Salida';
 import ElCampo from './componentes/estaciones/ElCampo';
 import Tarifas from './componentes/estaciones/Tarifas';
@@ -115,7 +116,7 @@ export default function App() {
   }, [estacion]);
 
   const paneles = {
-    salida: <Salida />,
+    salida: <Salida onIr={irA} />,
     tarifas: <Tarifas onIr={irA} campo={campo} />,
     reservar: (
       <Reservar
@@ -228,17 +229,19 @@ export default function App() {
         {/* ---------------------------------------------------------- pie */}
         <footer className="mt-3 shrink-0 border-t border-arena/12 pt-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="font-texto text-menudo text-arena/75">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-texto text-menudo leading-none text-arena/75">
               <span className="font-semibold text-arena/90">{t('pie.nombre')}</span>
-              {' · '}
-              {t('pie.lugar')}
-              {' · '}
-              <a href={`mailto:${contacto.correo}`} className="underline decoration-arena/25 underline-offset-4 transition hover:text-hoja">
-                {contacto.correo}
+              <span aria-hidden="true">·</span>
+              <span>{t('pie.lugar')}</span>
+              <span aria-hidden="true">·</span>
+              <a href={`mailto:${contacto.correo}`} className="inline-flex items-center gap-1.5 transition hover:text-hoja">
+                <IconoCorreo className="h-4 w-4 shrink-0 text-white" />
+                <span className="underline decoration-arena/25 underline-offset-4">{contacto.correo}</span>
               </a>
-              {' · '}
-              <a href={enlaceWhatsApp(contacto.telefono)} target="_blank" rel="noopener noreferrer" className="underline decoration-arena/25 underline-offset-4 transition hover:text-hoja">
-                {contacto.telefono}
+              <span aria-hidden="true">·</span>
+              <a href={enlaceWhatsApp(contacto.telefono)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 transition hover:text-hoja">
+                <IconoWhatsApp className="h-4 w-4 shrink-0 text-white" />
+                <span className="underline decoration-arena/25 underline-offset-4">{contacto.telefono}</span>
               </a>
             </p>
 
