@@ -179,6 +179,60 @@ def sales_breakdown(
     return desglose(db, start, end, group, base=base)
 
 
+def _periodo_de_facturacion(start: Optional[date], end: Optional[date]):
+    from app.core.exceptions import ValidationError
+    from app.shared.tiempo import hoy
+
+    end = end or hoy()
+    start = start or end
+    if start > end:
+        raise ValidationError("La fecha inicial no puede ser posterior a la final")
+    if (end - start).days > 366:
+        raise ValidationError("Elija un periodo de un año o menos")
+    return start, end
+
+
+@router.get("/facturacion")
+def facturacion(
+    start: Optional[date] = Query(default=None),
+    end: Optional[date] = Query(default=None),
+    limite: int = Query(default=10, ge=0, le=200),
+    db: Session = Depends(get_db),
+    _: User = Depends(RequirePermission(Permission.FINANCE_SALES_TOTALS)),
+):
+    """Cobros del periodo en formato de facturación: totales y los primeros renglones."""
+    from app.modules.treasury.facturacion import a_json, filas_de_facturacion, resumen
+
+    start, end = _periodo_de_facturacion(start, end)
+    filas = filas_de_facturacion(db, start, end)
+    return {
+        "inicio": start, "fin": end, **resumen(filas),
+        "filas": [a_json(f) for f in filas[:limite]],
+    }
+
+
+@router.get("/facturacion/excel")
+def facturacion_excel(
+    start: Optional[date] = Query(default=None),
+    end: Optional[date] = Query(default=None),
+    db: Session = Depends(get_db),
+    _: User = Depends(RequirePermission(Permission.FINANCE_SALES_TOTALS)),
+):
+    """El Excel de facturación del periodo."""
+    from fastapi.responses import Response
+
+    from app.modules.treasury.facturacion import exportar_excel, filas_de_facturacion
+
+    start, end = _periodo_de_facturacion(start, end)
+    contenido = exportar_excel(filas_de_facturacion(db, start, end), start, end)
+    nombre = f"facturacion-{start.isoformat()}-a-{end.isoformat()}.xlsx"
+    return Response(
+        content=contenido,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{nombre}"'},
+    )
+
+
 @router.get("/executive-summary")
 def executive_summary(
     start: Optional[date] = Query(default=None),

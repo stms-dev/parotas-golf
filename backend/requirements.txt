@@ -18,6 +18,9 @@ email-validator==2.2.0
 PyJWT==2.10.1
 bcrypt==4.2.1
 
+# --- Excel (formato de facturación) ---
+openpyxl==3.1.5
+
 # --- QR y correo ---
 qrcode[pil]==8.0
 # El correo sale por HTTPS (la API de Resend), no por SMTP: los servidores

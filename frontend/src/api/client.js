@@ -315,6 +315,23 @@ export const treasuryApi = {
   resumenEjecutivo: (params) => api.get('/treasury/executive-summary', params),
   miDia: () => api.get('/treasury/my-day'),
   pgaBenefits: (params) => api.get('/treasury/pga-benefits', params),
+  facturacion: (params) => api.get('/treasury/facturacion', params),
+  /** Baja el Excel de facturación y lo guarda con el nombre que manda el servidor. */
+  facturacionExcel: async ({ start, end }) => {
+    const token = tokenStore.get();
+    const r = await fetch(`${BASE_URL}/treasury/facturacion/excel?start=${start}&end=${end}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!r.ok) throw new ApiError('No se pudo generar el Excel', r.status);
+    const url = URL.createObjectURL(await r.blob());
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `facturacion-${start}-a-${end}.xlsx`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  },
 };
 
 export const eventsApi = {

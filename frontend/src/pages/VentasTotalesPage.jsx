@@ -16,6 +16,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { treasuryApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { Alert, Paginador, Spinner, usePaginacion } from '../components/ui';
+import FacturacionCard from '../components/FacturacionCard';
 import { fechaLocal, mxn, usd } from '../utils/format';
 
 const AGRUPACIONES = [
@@ -262,6 +263,9 @@ export default function VentasTotalesPage() {
               );
             })}
           </section>
+
+          {/* --- Facturación */}
+          {!soloMio && <FacturacionCard />}
 
           {/* --- El detalle por periodo */}
           <section className="rounded-lg border border-outline-variant/40 bg-surface-container-lowest shadow-card">
