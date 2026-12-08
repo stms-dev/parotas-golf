@@ -25,7 +25,7 @@ from decimal import Decimal
 from typing import Dict, List, Optional
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.modules.billing.models import Payment
 from app.modules.booking.models import Reservation
@@ -253,7 +253,7 @@ def filas_de_facturacion(db: Session, inicio: date, fin: date) -> List[Dict]:
     desde = datetime.combine(inicio - timedelta(days=1), datetime.min.time())
     hasta = datetime.combine(fin + timedelta(days=2), datetime.min.time())
     pagos = db.execute(
-        select(Payment).where(
+        select(Payment).options(selectinload(Payment.reservation)).where(
             Payment.is_voided.is_(False), Payment.paid_at >= desde, Payment.paid_at < hasta
         )
     ).scalars().all()
@@ -284,7 +284,7 @@ def filas_de_facturacion(db: Session, inicio: date, fin: date) -> List[Dict]:
     cuponeras = db.execute(
         select(Cuponera).where(
             Cuponera.pago_estado == "PAGADA", Cuponera.cancelada.is_(False),
-            Cuponera.pagada_en.is_not(None),
+            Cuponera.pagada_en >= desde, Cuponera.pagada_en < hasta,
         )
     ).scalars().all()
     for c in cuponeras:

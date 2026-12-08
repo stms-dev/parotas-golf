@@ -12,7 +12,7 @@ const COLUMNAS = [
   ['fecha', 'Fecha'], ['cliente', 'Cliente'], ['concepto', 'Concepto'], ['producto', 'Producto'],
   ['cantidad', 'Cantidad'], ['precio', 'Precio'], ['subtotal', 'Subtotal'], ['descuento', 'Descuento'],
   ['iva', 'IVA'], ['otros_impuestos', 'Otros impuestos'], ['total', 'Total'],
-  ['metodo_pago', 'Método de pago'], ['folio', 'Folio'], ['estatus', 'Estatus'],
+  ['metodo', 'Método de pago'], ['folio', 'Folio'], ['estatus', 'Estatus'],
 ];
 const NUMERICAS = new Set(['precio', 'subtotal', 'descuento', 'iva', 'otros_impuestos', 'total']);
 
