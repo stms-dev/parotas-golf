@@ -35,7 +35,7 @@ CONCEPTOS = [
     ("TRANSFERENCIAS", "Transferencias"),
     ("PRO_SHOP", "Pro Shop"),
     ("ALIMENTOS_BEBIDAS", "Alimentos y bebidas"),
-    ("OTROS", "Otros"),
+    ("OTROS", "Reservas en mostrador"),
 ]
 
 # La tienda no separa los alimentos en una categoría propia (todo cae en
