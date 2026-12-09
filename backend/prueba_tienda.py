@@ -123,10 +123,10 @@ check("Folio PS-000001", v1["folio"] == "PS-000001")
 check("Descuenta inventario", c.get(f"/api/tienda/productos?q={tee['codigo']}", headers=rec).json()[0]["existencia"] == 17)
 
 r = c.post("/api/tienda/ventas", json={"lineas": [{"producto_id": tee["id"], "cantidad": 1}],
-           "pagos": [{"metodo": "TARJETA", "monto": 100}], "atendio": A}, headers=rec)
+           "pagos": [{"metodo": "TARJETA", "tipo_tarjeta": "DEBITO", "monto": 100}], "atendio": A}, headers=rec)
 check("Tarjeta de más se rechaza", r.status_code == 409)
 r = c.post("/api/tienda/ventas", json={"lineas": [{"producto_id": tee["id"], "cantidad": 1}],
-           "pagos": [{"metodo": "TARJETA", "monto": 50}], "atendio": A}, headers=rec)
+           "pagos": [{"metodo": "TARJETA", "tipo_tarjeta": "DEBITO", "monto": 50}], "atendio": A}, headers=rec)
 check("Pago incompleto se rechaza", r.status_code == 409, r.json().get("detail", "")[:50])
 r = c.post("/api/tienda/ventas", json={"lineas": [{"producto_id": tee["id"], "cantidad": 99}],
            "pagos": [{"metodo": "EFECTIVO", "monto": 99999}], "atendio": A}, headers=rec)
@@ -136,7 +136,7 @@ r = c.post("/api/tienda/ventas", json={"lineas": [{"producto_id": tee["id"], "ca
 check("Descuento sin motivo se rechaza", r.status_code == 409)
 tc = Decimal(c.get("/api/catalog/exchange-rate", headers=rec).json()["rate"])
 r = c.post("/api/tienda/ventas", json={"lineas": [{"producto_id": tee["id"], "cantidad": 2}],
-           "pagos": [{"metodo": "TARJETA", "monto": 100}, {"metodo": "EFECTIVO", "moneda": "USD", "monto": 10}],
+           "pagos": [{"metodo": "TARJETA", "tipo_tarjeta": "DEBITO", "monto": 100}, {"metodo": "EFECTIVO", "moneda": "USD", "monto": 10}],
            "descuento": 20, "descuento_motivo": "Cliente frecuente", "cliente": "Juan Pérez", "atendio": A}, headers=rec)
 v2 = r.json()
 check("Pago mixto tarjeta + dólares con descuento", r.status_code == 201 and Decimal(v2["total"]) == 160, f"total {v2.get('total')} cambio {v2.get('cambio_mxn')}")

@@ -310,6 +310,7 @@ class CheckInService:
                 change_mxn=cambios.get(indice, ZERO),
                 method=line.method,
                 reference=line.reference,
+                tipo_tarjeta=line.card_type if line.method == PaymentMethod.TARJETA else None,
                 notes=line.notes,
                 received_by_id=actor.id,
             )

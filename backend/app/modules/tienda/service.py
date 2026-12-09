@@ -641,6 +641,7 @@ class VentasTienda:
                 venta_id=venta.id, metodo=pago.metodo, moneda=pago.moneda, monto=money(pago.monto),
                 tipo_cambio=tasa, monto_mxn=money(money(pago.monto) * tasa),
                 referencia=(pago.referencia or "").strip() or None,
+                tipo_tarjeta=pago.tipo_tarjeta if pago.metodo == "TARJETA" else None,
             ))
         self.audit.log(
             user=actor, action=AuditAction.PAGO, module=MODULO, entity="TiendaVenta", entity_id=venta.id,

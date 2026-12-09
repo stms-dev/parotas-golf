@@ -64,6 +64,9 @@ class Payment(Base):
 
     method: Mapped[PaymentMethod] = mapped_column(String(24), nullable=False, index=True)
     reference: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    # DEBITO, CREDITO o PREPAGO. Solo es un dato para nosotros: en mostrador lo
+    # elige recepción y no cambia nada en el cobro; en línea lo lee Stripe.
+    tipo_tarjeta: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     received_by_id: Mapped[Optional[int]] = mapped_column(

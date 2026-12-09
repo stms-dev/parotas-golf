@@ -153,7 +153,7 @@ pr = float(p0["precio"])
 v1 = admin.post("/api/tienda/ventas", json={"lineas": [{"producto_id": p0["id"], "cantidad": 1}],
                 "pagos": [{"metodo": "EFECTIVO", "moneda": "MXN", "monto": pr + 100}], "atendio": A}, headers=adm)
 v2 = admin.post("/api/tienda/ventas", json={"lineas": [{"producto_id": p0["id"], "cantidad": 1}],
-                "pagos": [{"metodo": "TARJETA", "moneda": "MXN", "monto": pr}], "atendio": A}, headers=adm)
+                "pagos": [{"metodo": "TARJETA", "tipo_tarjeta": "DEBITO", "moneda": "MXN", "monto": pr}], "atendio": A}, headers=adm)
 check("Dos ventas de tienda registradas", v1.status_code == 201 and v2.status_code == 201, f"{v1.status_code}/{v2.status_code} {v1.text[:80]}")
 hoy = date.today().isoformat()
 d = admin.get("/api/treasury/sales-breakdown", params={"start": hoy, "end": hoy, "group": "dia"}, headers=adm).json()
@@ -214,7 +214,7 @@ con_precio = next(p for p in prods if p["precio"] and p["existencia"] > 0)
 res = admin.get("/api/tienda/resumen", headers=adm).json()
 check("El resumen de tienda trae la tasa de IVA", float(res["iva_pct"]) == 16.0, str(res.get("iva_pct")))
 v = admin.post("/api/tienda/ventas", json={"lineas": [{"producto_id": con_precio["id"], "cantidad": 1}],
-               "pagos": [{"metodo": "TARJETA", "moneda": "MXN", "monto": con_precio["precio"]}], "atendio": "Prueba IVA"}, headers=adm)
+               "pagos": [{"metodo": "TARJETA", "tipo_tarjeta": "DEBITO", "moneda": "MXN", "monto": con_precio["precio"]}], "atendio": "Prueba IVA"}, headers=adm)
 check("Venta con IVA registrada", v.status_code == 201, v.text[:100])
 vj = v.json()
 esperado = round(float(vj["total"]) - float(vj["total"]) / 1.16, 2)

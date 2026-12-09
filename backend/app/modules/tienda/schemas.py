@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 # ------------------------------------------------------------------ productos
@@ -162,6 +162,14 @@ class PagoIn(BaseModel):
     moneda: Literal["MXN", "USD"] = "MXN"
     monto: Decimal = Field(gt=0)
     referencia: Optional[str] = Field(default=None, max_length=80)
+    # Con tarjeta es obligatorio: solo informa, no cambia el cobro.
+    tipo_tarjeta: Optional[Literal["DEBITO", "CREDITO"]] = None
+
+    @model_validator(mode="after")
+    def _tarjeta_con_tipo(self):
+        if self.metodo == "TARJETA" and not self.tipo_tarjeta:
+            raise ValueError("Con tarjeta hay que elegir si es de débito o de crédito.")
+        return self
 
 
 class VentaIn(BaseModel):

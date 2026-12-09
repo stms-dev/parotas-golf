@@ -86,10 +86,26 @@ def _fila(*, fecha: date, cliente: str, concepto: str, producto: str, cantidad: 
     }
 
 
+TIPOS_DE_TARJETA = {"DEBITO": "débito", "CREDITO": "crédito", "PREPAGO": "prepago"}
+
+
+def _etiqueta_tarjeta(metodo: str, tipo: Optional[str]) -> str:
+    """«Tarjeta de débito», «Tarjeta de crédito», «Pago en línea (crédito)»…
+
+    Los cobros de antes del selector no traen tipo y se quedan «sin especificar».
+    """
+    palabra = TIPOS_DE_TARJETA.get(tipo or "")
+    if metodo == "PAGO_EN_LINEA":
+        return f"Pago en línea ({palabra})" if palabra else "Tarjeta (Stripe en línea)"
+    return f"Tarjeta de {palabra}" if palabra else "Tarjeta (sin especificar)"
+
+
 def _metodo(pago: Payment) -> str:
     metodo = _txt(pago.method)
     if metodo == "EFECTIVO" and _txt(pago.currency) == "USD":
         return "Efectivo (dólares)"
+    if metodo in ("TARJETA", "PAGO_EN_LINEA"):
+        return _etiqueta_tarjeta(metodo, getattr(pago, "tipo_tarjeta", None))
     return METODOS.get(metodo, metodo.replace("_", " ").capitalize())
 
 
@@ -246,7 +262,9 @@ def _filas_de_tienda(v: TiendaVenta, productos: Dict) -> List[Dict]:
         lineas[0]["descuento"] += suma - debido
     metodos = []
     for pg in v.pagos:
-        etiqueta = {"EFECTIVO": "Efectivo", "TARJETA": "Tarjeta (mostrador)"}.get(pg.metodo, pg.metodo.capitalize())
+        etiqueta = {"EFECTIVO": "Efectivo"}.get(pg.metodo) or (
+            _etiqueta_tarjeta("TARJETA", pg.tipo_tarjeta) if pg.metodo == "TARJETA" else pg.metodo.capitalize()
+        )
         if pg.metodo == "EFECTIVO" and pg.moneda == "USD":
             etiqueta = "Efectivo (dólares)"
         if etiqueta not in metodos:

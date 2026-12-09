@@ -137,6 +137,8 @@ export default function CheckInPage() {
   /** Monto por método y moneda: un mismo método puede recibir las dos. */
   const [montos, setMontos] = useState(MONTOS_VACIOS);
   const [referencia, setReferencia] = useState('');
+  // Débito o crédito de lo cobrado con tarjeta. Es obligatorio, solo es un dato.
+  const [tipoTarjeta, setTipoTarjeta] = useState('');
   /** Qué documento está abierto: 'responsiva' | 'recibo' | { replay } | null. */
   const [documento, setDocumento] = useState(null);
   /** Replay en captura. Es por partida: solo importa si se está cobrando. */
@@ -247,6 +249,7 @@ export default function CheckInPage() {
       setMetodo('EFECTIVO');
       setMontos(MONTOS_VACIOS);
       setReferencia('');
+      setTipoTarjeta('');
       setReplay(false);
 
       // La credencial se revisa a mano, fuera del sistema. Aquí solo se
@@ -361,6 +364,7 @@ export default function CheckInPage() {
           amount: p.amount,
           method: p.method,
           reference: p.reference || null,
+          card_type: p.method === 'TARJETA' ? tipoTarjeta : null,
         })),
         allow_partial_payment: false,
       });
@@ -380,6 +384,7 @@ export default function CheckInPage() {
       // invita a cobrar dos veces.
       setMontos(MONTOS_VACIOS);
       setReferencia('');
+      setTipoTarjeta('');
 
       await exito(
         soloLlegada
@@ -473,6 +478,7 @@ export default function CheckInPage() {
   async function abrirReplay() {
     setMontos(MONTOS_VACIOS);
     setReferencia('');
+    setTipoTarjeta('');
     setModalidad('unico');
     setMoneda('MXN');
     setMetodo('EFECTIVO');
@@ -521,12 +527,14 @@ export default function CheckInPage() {
           amount: p.amount,
           method: p.method,
           reference: p.reference || null,
+          card_type: p.method === 'TARJETA' ? tipoTarjeta : null,
         })),
       });
       await recargar();
       setReplay(false);
       setMontos(MONTOS_VACIOS);
       setReferencia('');
+      setTipoTarjeta('');
       const cambioReplay = (ticket.payments || []).reduce((t, p) => t + Number(p.change_mxn || 0), 0);
       await exito(
         'Replay cobrado',
@@ -553,6 +561,7 @@ export default function CheckInPage() {
         currency: divisa,
         amount: montos[valor][divisa],
         reference: valor === 'TRANSFERENCIA' ? referencia : '',
+        card_type: valor === 'TARJETA' ? tipoTarjeta : null,
       })),
   );
 
@@ -643,7 +652,8 @@ export default function CheckInPage() {
   const faltante = diferencia < 0 ? Math.abs(diferencia) : 0;
   const cambio = diferencia > 0 && !excedeSinEfectivo ? diferencia : 0;
   const cobroExacto = diferencia === 0;
-  const cobroValido = porCobrar > 0 && faltante === 0 && !excedeSinEfectivo;
+  const conTarjeta = lineasDePago.some((p) => p.method === 'TARJETA');
+  const cobroValido = porCobrar > 0 && faltante === 0 && !excedeSinEfectivo && (!conTarjeta || Boolean(tipoTarjeta));
   /** Ya no hay nada que cobrar: la partida quedó saldada. */
   const saldada = bloqueada || (porCobrar === 0 && yaPagado > 0);
   const mostrarCobro = enReplay || !saldada;
@@ -1727,6 +1737,26 @@ export default function CheckInPage() {
                       );
                     })}
                   </div>
+
+                  {conTarjeta && (
+                    <div className="mt-2.5 flex items-center gap-2">
+                      <span className={ETIQUETA}>Tarjeta</span>
+                      {[['DEBITO', 'Débito'], ['CREDITO', 'Crédito']].map(([valor, texto]) => (
+                        <button
+                          key={valor}
+                          type="button"
+                          onClick={() => setTipoTarjeta(valor)}
+                          className={`rounded border px-4 py-1.5 text-body-md font-medium ${
+                            tipoTarjeta === valor
+                              ? 'border-primary bg-primary text-on-primary'
+                              : 'border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low'
+                          }`}
+                        >
+                          {texto}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                   {montos.TRANSFERENCIA[moneda] || montos.TRANSFERENCIA[moneda === 'MXN' ? 'USD' : 'MXN'] ? (
                     <input

@@ -1,8 +1,8 @@
 """Contratos del check-in."""
 from decimal import Decimal
-from typing import List, Optional
+from typing import List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.shared.enums import PaymentMethod
 
@@ -43,6 +43,14 @@ class PaymentLine(BaseModel):
     method: PaymentMethod
     reference: Optional[str] = None
     notes: Optional[str] = None
+    # Con tarjeta es obligatorio: solo informa, no cambia el cobro.
+    card_type: Optional[Literal["DEBITO", "CREDITO"]] = None
+
+    @model_validator(mode="after")
+    def _tarjeta_con_tipo(self):
+        if self.method == PaymentMethod.TARJETA and not self.card_type:
+            raise ValueError("Con tarjeta hay que elegir si es de débito o de crédito.")
+        return self
 
 
 class CuponeraAplicarIn(BaseModel):

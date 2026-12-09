@@ -442,11 +442,35 @@ export default function Vender({ caja, atiende, onCajaCambio, horario }) {
 /* ================================================================ cobro */
 const BILLETES = [100, 200, 500, 1000];
 
+function SelectorTipoTarjeta({ valor, onCambio }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className={`${ETIQUETA} mb-0`}>Tarjeta</span>
+      {[['DEBITO', 'Débito'], ['CREDITO', 'Crédito']].map(([v, texto]) => (
+        <button
+          key={v}
+          type="button"
+          onClick={() => onCambio(v)}
+          className={`rounded border px-4 py-1.5 text-body-md font-medium ${
+            valor === v
+              ? 'border-primary bg-primary text-on-primary'
+              : 'border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low'
+          }`}
+        >
+          {texto}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function Cobro({ total, tc, onCancelar, onCobrar }) {
   const [modo, setModo] = useState('EFECTIVO'); // EFECTIVO | TARJETA | TRANSFERENCIA | MIXTO
   const [moneda, setMoneda] = useState('MXN');
   const [recibido, setRecibido] = useState('');
   const [referencia, setReferencia] = useState('');
+  // Débito o crédito: obligatorio con tarjeta, solo es un dato.
+  const [tipoTarjeta, setTipoTarjeta] = useState('');
   const [mixtos, setMixtos] = useState([
     { metodo: 'TARJETA', moneda: 'MXN', monto: '' },
     { metodo: 'EFECTIVO', moneda: 'MXN', monto: '' },
@@ -464,7 +488,10 @@ function Cobro({ total, tc, onCancelar, onCobrar }) {
   let pagos = [];
   if (modo === 'EFECTIVO') pagos = [{ metodo: 'EFECTIVO', moneda, monto: Number(recibido || 0) }];
   if (modo === 'TARJETA' || modo === 'TRANSFERENCIA')
-    pagos = [{ metodo: modo, moneda: 'MXN', monto: total, referencia: referencia.trim() || null }];
+    pagos = [{
+      metodo: modo, moneda: 'MXN', monto: total, referencia: referencia.trim() || null,
+      tipo_tarjeta: modo === 'TARJETA' ? tipoTarjeta : null,
+    }];
   if (modo === 'MIXTO')
     pagos = mixtos.filter((p) => Number(p.monto) > 0).map((p) => ({ ...p, monto: Number(p.monto) }));
 
@@ -473,7 +500,8 @@ function Cobro({ total, tc, onCancelar, onCobrar }) {
   const falta = redondo(Math.max(total - entrante, 0));
   const cambio = redondo(Math.max(entrante - total, 0));
   const excede = noEfectivo > total + 0.001;
-  const valido = pagos.length > 0 && falta === 0 && !excede;
+  const tarjetaSinTipo = pagos.some((p) => p.metodo === 'TARJETA' && !p.tipo_tarjeta);
+  const valido = pagos.length > 0 && falta === 0 && !excede && !tarjetaSinTipo;
   const totalUsd = tc ? Math.ceil((total / tc) * 100) / 100 : null;
 
   async function enviar() {
@@ -579,6 +607,7 @@ function Cobro({ total, tc, onCancelar, onCobrar }) {
             Se cobra exacto: <strong className="font-mono">{mxn(total)}</strong>
             {modo === 'TARJETA' ? ' en la terminal bancaria.' : ' por transferencia.'}
           </p>
+          {modo === 'TARJETA' && <SelectorTipoTarjeta valor={tipoTarjeta} onCambio={setTipoTarjeta} />}
           <label className="block">
             <span className={ETIQUETA}>{modo === 'TARJETA' ? 'Autorización / últimos 4 (opcional)' : 'Referencia (opcional)'}</span>
             <input
@@ -595,7 +624,8 @@ function Cobro({ total, tc, onCancelar, onCobrar }) {
       {modo === 'MIXTO' && (
         <div className="mt-4 space-y-2">
           {mixtos.map((p, i) => (
-            <div key={i} className="grid grid-cols-[1fr_80px_1fr_32px] gap-1.5">
+            <div key={i} className="space-y-1.5">
+            <div className="grid grid-cols-[1fr_80px_1fr_32px] gap-1.5">
               <select
                 value={p.metodo}
                 onChange={(e) => setMixtos((a) => a.map((x, j) => (j === i ? { ...x, metodo: e.target.value } : x)))}
@@ -630,6 +660,13 @@ function Cobro({ total, tc, onCancelar, onCobrar }) {
               >
                 <Icono nombre="basura" size={15} />
               </button>
+            </div>
+            {p.metodo === 'TARJETA' && (
+              <SelectorTipoTarjeta
+                valor={p.tipo_tarjeta || ''}
+                onCambio={(v) => setMixtos((a) => a.map((x, j) => (j === i ? { ...x, tipo_tarjeta: v } : x)))}
+              />
+            )}
             </div>
           ))}
           <button

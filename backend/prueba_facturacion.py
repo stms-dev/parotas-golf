@@ -90,18 +90,29 @@ b = reservar(2, modalidad="PARTIDA_ABIERTA")
 tot_b = Decimal(c.get(f"/api/checkin/{b['id']}/account", headers=rec).json()["total"]) if False else None
 cuenta = c.get(f"/api/booking/reservations/{b['id']}", headers=rec).json()
 tot_b = Decimal(cuenta["total"])
-r = llegada(b, [{"currency": "MXN", "amount": str(tot_b), "method": "TARJETA", "reference": "V-1"}])
+r = llegada(b, [{"currency": "MXN", "amount": str(tot_b), "method": "TARJETA", "card_type": "CREDITO", "reference": "V-1"}])
 check("Reserva de 2 pagada con tarjeta", r.status_code == 200 and r.json()["status"] == "EN_JUEGO", r.text[:120])
 r = c.get(f"/api/checkin/{b['id']}/replay-slots", headers=rec)
 libre = r.json()[0]["id"] if r.status_code == 200 and r.json() else None
 r = c.post(f"/api/checkin/{b['id']}/replay", json={"tee_slot_id": libre, "attended_by_name": "Laura Pérez",
-           "payments": [{"currency": "MXN", "amount": "1200", "method": "TARJETA"}]}, headers=rec) if libre else None
+           "payments": [{"currency": "MXN", "amount": "1200", "method": "TARJETA", "card_type": "CREDITO"}]}, headers=rec) if libre else None
 check("Replay cobrado", bool(r) and r.status_code == 200, (r.text[:120] if r else "sin salida libre"))
 prod = c.get("/api/tienda/productos", headers=rec).json()
 p0 = next(p for p in prod if Decimal(p["precio"]) > 0)
 r = c.post("/api/tienda/ventas", json={"lineas": [{"producto_id": p0["id"], "cantidad": 2}],
            "pagos": [{"metodo": "EFECTIVO", "monto": str(Decimal(p0["precio"]) * 2 + 50)}], "atendio": "Laura Pérez"}, headers=rec)
 check("Venta de Tienda con cambio", r.status_code == 201, r.text[:120])
+
+print("\n1b. Débito o crédito")
+r = c.post("/api/tienda/ventas", json={"lineas": [{"producto_id": p0["id"], "cantidad": 1}],
+           "pagos": [{"metodo": "TARJETA", "monto": p0["precio"]}], "atendio": "Laura Pérez"}, headers=rec)
+check("Tienda: tarjeta sin elegir débito/crédito se rechaza", r.status_code == 422, r.text[:100])
+r = c.post("/api/tienda/ventas", json={"lineas": [{"producto_id": p0["id"], "cantidad": 1}],
+           "pagos": [{"metodo": "TARJETA", "tipo_tarjeta": "DEBITO", "monto": p0["precio"]}], "atendio": "Laura Pérez"}, headers=rec)
+check("Tienda: tarjeta de débito se cobra", r.status_code == 201, r.text[:100])
+c_ = {"currency": "MXN", "amount": "100", "method": "TARJETA"}
+r = c.post(f"/api/checkin/{b['id']}/replay", json={"tee_slot_id": libre or 0, "attended_by_name": "Laura Pérez", "payments": [c_]}, headers=rec)
+check("Check-in: tarjeta sin tipo se rechaza", r.status_code == 422, r.text[:100])
 
 print("\n2. Los totales cuadran con Ventas totales")
 q = {"start": D.isoformat(), "end": D.isoformat()}
@@ -165,7 +176,7 @@ check("Green Fee no repite al jugador cubierto por cuponera (1 de la reserva con
       gf["vendido"]["cantidad"] == 1 + 2 + 2, str(gf["vendido"]))
 check("Replay: $1,200 todo utilizado", fi["Replay"]["vendido"]["monto"] == 1200 and fi["Replay"]["por_utilizar"]["monto"] == 0, str(fi.get("Replay")))
 tie = [x for k, x in fi.items() if k.startswith("Tienda")]
-check("Tienda: $480 todo utilizado, con su producto en el detalle", sum(x["vendido"]["monto"] for x in tie) == 480 and all(x["por_utilizar"]["monto"] == 0 for x in tie) and all(x["detalle"] for x in tie))
+check("Tienda: $480 + la venta con tarjeta, todo utilizado, con su producto en el detalle", sum(x["vendido"]["monto"] for x in tie) == 480 + float(p0["precio"]) and all(x["por_utilizar"]["monto"] == 0 for x in tie) and all(x["detalle"] for x in tie))
 check("Vendido = utilizado + por utilizar, en cada fila y en el total",
       all(x["vendido"]["monto"] == x["utilizado"]["monto"] + x["por_utilizar"]["monto"] for x in av["filas"]) and
       av["total"]["vendido"] == av["total"]["utilizado"] + av["total"]["por_utilizar"], str(av["total"]))
@@ -180,6 +191,12 @@ vacio = c.get("/api/treasury/facturacion", params={"start": "2020-01-01", "end":
 check("Un periodo sin cobros sale vacío, no falla", vacio["renglones"] == 0 and vacio["filas"] == [])
 r = c.get("/api/treasury/facturacion/excel", params={"start": "2020-01-01", "end": "2020-01-02"}, headers=ops)
 check("Y su Excel también se descarga", r.status_code == 200 and len(load_workbook(io.BytesIO(r.content))["Cobros"]["A"]) == 1)
+
+print("\n5. Método de pago con débito/crédito")
+filas = c.get("/api/treasury/facturacion", params={**q, "limite": 200}, headers=ops).json()["filas"]
+metodos = {x["metodo"] for x in filas}
+check("Aparece «Tarjeta de crédito» (check-in)", "Tarjeta de crédito" in metodos, str(metodos))
+check("Aparece «Tarjeta de débito» (Tienda)", "Tarjeta de débito" in metodos, str(metodos))
 
 print("\n" + ("TODO BIEN" if not fallas else f"FALLARON {len(fallas)}: {fallas}"))
 sys.exit(1 if fallas else 0)

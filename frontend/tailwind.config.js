@@ -117,7 +117,8 @@ export default {
       fontFamily: {
         serif: ['"Playfair Display"', 'Georgia', 'serif'],
         sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
-        mono: ['ui-monospace', 'SFMono-Regular', 'monospace'],
+        // Los números usan la misma letra que los textos; font-mono solo alinea cifras.
+        mono: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
       },
 
       fontSize: {

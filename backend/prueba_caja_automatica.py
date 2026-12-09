@@ -84,7 +84,7 @@ if prod:
     p = prod[0]
     r = c.post("/api/tienda/ventas", headers=recep, json={
         "lineas": [{"producto_id": p["id"], "cantidad": 1}],
-        "pagos": [{"metodo": "TARJETA", "monto": str(p["precio"])}],
+        "pagos": [{"metodo": "TARJETA", "tipo_tarjeta": "DEBITO", "monto": str(p["precio"])}],
         "atendio": "María Ríos"})
     check("Vender abre la caja sola", r.status_code == 201, r.text[:160])
     actual = c.get("/api/tienda/caja/actual", headers=recep).json()["corte"]
@@ -105,7 +105,7 @@ check("El mensaje dice la hora de cierre", "00:01" in r.text)
 if prod:
     r = c.post("/api/tienda/ventas", headers=recep, json={
         "lineas": [{"producto_id": p["id"], "cantidad": 1}],
-        "pagos": [{"metodo": "TARJETA", "monto": str(p["precio"])}], "atendio": "María Ríos"})
+        "pagos": [{"metodo": "TARJETA", "tipo_tarjeta": "DEBITO", "monto": str(p["precio"])}], "atendio": "María Ríos"})
     check("Vender fuera de horario se rechaza", r.status_code in (400, 409, 422), f"{r.status_code}")
 
 print("\n5. Turno de Green Fee")

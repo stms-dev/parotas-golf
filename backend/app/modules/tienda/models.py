@@ -231,6 +231,7 @@ class TiendaPago(Base):
     tipo_cambio: Mapped[Decimal] = mapped_column(DecimalRate, nullable=False)
     monto_mxn: Mapped[Decimal] = mapped_column(DecimalMoney, nullable=False)
     referencia: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    tipo_tarjeta: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
 
     venta: Mapped[TiendaVenta] = relationship(back_populates="pagos")
 

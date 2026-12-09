@@ -238,7 +238,8 @@ def datos_de_tarjeta(payment_intent: Optional[str]) -> dict:
         s = _cliente()
         intento = s.PaymentIntent.retrieve(payment_intent, expand=["latest_charge"])
         tarjeta = intento["latest_charge"]["payment_method_details"]["card"]
-        return {"marca": tarjeta["brand"], "ultimos4": tarjeta["last4"]}
+        return {"marca": tarjeta["brand"], "ultimos4": tarjeta["last4"],
+                "tipo": {"credit": "CREDITO", "debit": "DEBITO", "prepaid": "PREPAGO"}.get(tarjeta.get("funding"))}
     except Exception as error:  # noqa: BLE001 — nunca debe tirar el aviso del pago
         logger.warning(
             "No se pudo leer la tarjeta del pago %s (%s). Si es por permisos, la llave "
