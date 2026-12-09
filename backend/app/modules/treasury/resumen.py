@@ -62,39 +62,114 @@ def _vacio() -> Dict:
     return {"monto": ZERO, "partidas": 0}
 
 
-def cuponeras_del_periodo(db: Session, inicio: date, fin: date) -> dict:
-    """Cuponeras vendidas en el periodo: cuánto ya llegó y cuánto falta por llegar.
+def cobranza_del_periodo(db: Session, inicio: date, fin: date) -> dict:
+    """Ventas y cobranza del periodo: lo vendido, lo cobrado y lo que falta por cobrar.
 
-    Se agrupan por el día en que se vendieron (se dio de alta la cuponera). Una
-    cuponera «llegó» cuando su pago está confirmado; si no, falta por llegar.
+    - Reservas: las que se juegan en el periodo (por la fecha de la salida).
+      Lo que falta es lo que la reserva debe y aún no tiene pago; la que no se
+      presentó cuenta solo lo cobrado, no se espera nada más de ella.
+    - Cuponeras: las vendidas en el periodo; falta la que aún no confirma su pago.
+    - Tienda y replay se cobran en el momento: no dejan saldo.
     """
-    desde = datetime.combine(inicio - timedelta(days=1), datetime.min.time())
-    hasta = datetime.combine(fin + timedelta(days=2), datetime.min.time())
-    filas = db.execute(
-        select(Cuponera).where(
-            Cuponera.cancelada.is_(False), Cuponera.created_at >= desde, Cuponera.created_at < hasta
-        ).order_by(Cuponera.created_at)
+    from app.modules.booking.models import Reservation, TeeSlot
+
+    NO_CUENTAN = ("PENDIENTE", "CANCELADA")
+    estado = lambda r: r.status.value if hasattr(r.status, "value") else str(r.status)  # noqa: E731
+
+    # --- reservas
+    reservas = db.execute(
+        select(Reservation).join(TeeSlot, Reservation.tee_slot_id == TeeSlot.id).where(
+            TeeSlot.slot_date >= inicio, TeeSlot.slot_date <= fin
+        )
     ).scalars().all()
-    detalle = []
-    acum = {"vendidas": [0, ZERO], "llegaron": [0, ZERO], "faltan": [0, ZERO]}
-    for c in filas:
+    r_vendido = r_cobrado = r_falta = ZERO
+    r_n = r_n_falta = 0
+    pendientes = []
+    replay = ZERO
+    for r in reservas:
+        if estado(r) in NO_CUENTAN:
+            continue
+        pagado = ZERO
+        for p in r.payments:
+            if p.is_voided:
+                continue
+            neto = money((p.amount_mxn or ZERO) - (p.change_mxn or ZERO))
+            if p.replay_id is not None:
+                replay += neto
+            else:
+                pagado += neto
+        debido = money(r.total or 0)
+        vendido = pagado if estado(r) == "NO_SHOW" else debido
+        falta = max(vendido - pagado, ZERO)
+        r_n += 1
+        r_vendido += vendido
+        r_cobrado += min(pagado, vendido)
+        if falta > 0:
+            r_falta += falta
+            r_n_falta += 1
+            pendientes.append({
+                "tipo": "Reserva", "folio": r.folio, "cliente": r.holder_name,
+                "fecha": r.tee_slot.slot_date.isoformat(), "pendiente": int(falta),
+                "nota": "Se cobra al llegar" if estado(r) in ("CONFIRMADA", "CHECK_IN") else "Con saldo",
+            })
+
+    # --- cuponeras
+    cups = db.execute(
+        select(Cuponera).where(Cuponera.cancelada.is_(False), Cuponera.created_at >= datetime.combine(
+            inicio - timedelta(days=1), datetime.min.time()), Cuponera.created_at < datetime.combine(
+            fin + timedelta(days=2), datetime.min.time()))
+    ).scalars().all()
+    c_vendido = c_cobrado = c_falta = ZERO
+    c_n = c_n_falta = 0
+    for c in cups:
         vendida = _fecha_local(c.created_at)
         if not (inicio <= vendida <= fin):
             continue
         monto = money(c.precio_total)
-        llego = c.pago_estado == "PAGADA" and c.pagada_en is not None
-        for clave in ("vendidas", "llegaron" if llego else "faltan"):
-            acum[clave][0] += 1
-            acum[clave][1] += monto
-        detalle.append({
-            "folio": c.folio, "titular": c.titular_nombre, "pases": c.pases_total, "monto": int(monto),
-            "vendida_el": vendida.isoformat(), "llego": llego,
-            "pagada_el": _fecha_local(c.pagada_en).isoformat() if llego else None,
-            "referencia": c.pago_referencia or "",
-        })
+        c_n += 1
+        c_vendido += monto
+        if c.pago_estado == "PAGADA" and c.pagada_en is not None:
+            c_cobrado += monto
+        else:
+            c_falta += monto
+            c_n_falta += 1
+            pendientes.append({
+                "tipo": "Cuponera", "folio": c.folio, "cliente": c.titular_nombre,
+                "fecha": vendida.isoformat(), "pendiente": int(monto),
+                "nota": "Pago por confirmar" + (f" · {c.pago_referencia}" if c.pago_referencia else ""),
+            })
+
+    # --- tienda
+    ventas = db.execute(
+        select(TiendaVenta).where(
+            TiendaVenta.estado == "PAGADA", TiendaVenta.fecha >= inicio, TiendaVenta.fecha <= fin
+        )
+    ).scalars().all()
+    t_total = sum((money(v.total or 0) for v in ventas), ZERO)
+
+    def fila(nombre, n, vendido, cobrado, falta, n_falta=0):
+        return {
+            "concepto": nombre, "operaciones": n, "vendido": int(vendido), "cobrado": int(cobrado),
+            "por_cobrar": int(falta), "pendientes": n_falta,
+            "avance": round(float(cobrado / vendido * 100), 1) if vendido else 100.0,
+        }
+
+    filas = [
+        fila("Reservas de golf", r_n, r_vendido, r_cobrado, r_falta, r_n_falta),
+        fila("Cuponeras", c_n, c_vendido, c_cobrado, c_falta, c_n_falta),
+        fila("Tienda", len(ventas), t_total, t_total, ZERO),
+    ]
+    if replay:
+        filas.insert(1, fila("Replay", 0, replay, replay, ZERO))
+    vendido = sum(f["vendido"] for f in filas)
+    cobrado = sum(f["cobrado"] for f in filas)
+    por_cobrar = sum(f["por_cobrar"] for f in filas)
+    pendientes.sort(key=lambda x: x["fecha"])
     return {
-        **{k: {"cuponeras": v[0], "monto": int(v[1])} for k, v in acum.items()},
-        "detalle": detalle,
+        "filas": filas,
+        "total": {"vendido": vendido, "cobrado": cobrado, "por_cobrar": por_cobrar,
+                  "avance": round(cobrado / vendido * 100, 1) if vendido else 100.0},
+        "pendientes": pendientes[:100],
     }
 
 
@@ -190,7 +265,7 @@ def resumen(db: Session, inicio: date, fin: date) -> dict:
         "fin": fin,
         "conceptos": [{"clave": c, "nombre": n} for c, n in CONCEPTOS],
         "dias": lista,
-        "cuponeras": cuponeras_del_periodo(db, inicio, fin),
+        "cobranza": cobranza_del_periodo(db, inicio, fin),
         "totales": {
             "por_concepto": {c: {"monto": entero(totales[c]["monto"]), "partidas": totales[c]["partidas"]}
                              for c, _ in CONCEPTOS},
