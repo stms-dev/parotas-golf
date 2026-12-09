@@ -237,7 +237,11 @@ def datos_de_tarjeta(payment_intent: Optional[str]) -> dict:
     try:
         s = _cliente()
         intento = s.PaymentIntent.retrieve(payment_intent, expand=["latest_charge"])
-        detalle = intento["latest_charge"]["payment_method_details"]
+        # El objeto de Stripe no es un diccionario y se niega a responder .get():
+        # se aplana primero (por eso antes el tipo de tarjeta nunca se alcanzaba a leer).
+        cobro = intento["latest_charge"]
+        cobro = cobro.to_dict() if hasattr(cobro, "to_dict") else dict(cobro)
+        detalle = cobro["payment_method_details"]
         if detalle.get("type") == "link":
             # Link es la cartera de Stripe: no dice si la tarjeta de fondo es de
             # débito o de crédito, así que se anota como «Link».

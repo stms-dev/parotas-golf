@@ -67,7 +67,7 @@ function corta(iso) {
 /** Barras apiladas por concepto y, encima, la tendencia: promedio de 7 días. */
 function Grafica({ dias, conceptos }) {
   const ancho = 640;
-  const alto = 210;
+  const alto = 150;
   const m = { izq: 52, der: 8, arr: 10, abajo: 24 };
   const w = ancho - m.izq - m.der;
   const h = alto - m.arr - m.abajo;
@@ -323,7 +323,7 @@ export default function ResumenEjecutivoPage() {
   const diasConVenta = useMemo(() => dias.filter((d) => d.total > 0).length, [dias]);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 p-1 sm:p-4 lg:p-6">
+    <div className="mx-auto w-full max-w-[1720px] space-y-4 p-1 sm:p-2">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-headline-sm font-semibold text-primary">Resumen ejecutivo</h1>
@@ -393,7 +393,7 @@ export default function ResumenEjecutivoPage() {
             />
           </div>
 
-          <div className="grid gap-3 lg:grid-cols-[3fr_2fr]">
+          <div className="grid items-start gap-3 lg:grid-cols-[2fr_3fr]">
             <section className="rounded border border-outline-variant/50 bg-surface-container-lowest p-4 text-on-surface">
               <h2 className="mb-1 text-title-md text-primary">Ventas por día</h2>
               <Grafica dias={dias} conceptos={conceptos} />
@@ -445,18 +445,18 @@ export default function ResumenEjecutivoPage() {
                     const t = datos.totales.por_concepto[c.clave];
                     return (
                       <tr key={c.clave} className="border-t border-outline-variant/30">
-                        <td className="py-1.5">
+                        <td className="py-3">
                           <span
                             className="mr-2 inline-block h-2.5 w-2.5 rounded-sm align-middle"
                             style={{ background: COLORES[c.clave] }}
                           />
                           {c.nombre}
                         </td>
-                        <td className="py-1.5 text-right">{pesos(t.monto)}</td>
-                        <td className="py-1.5 text-right text-on-surface-variant">
+                        <td className="py-3 text-right">{pesos(t.monto)}</td>
+                        <td className="py-3 text-right text-on-surface-variant">
                           {total ? Math.round((t.monto / total) * 100) : 0}%
                         </td>
-                        <td className="py-1.5 text-right">{t.partidas ? entero(t.partidas) : '—'}</td>
+                        <td className="py-3 text-right">{t.partidas ? entero(t.partidas) : '—'}</td>
                       </tr>
                     );
                   })}
