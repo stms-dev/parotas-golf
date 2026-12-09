@@ -393,10 +393,12 @@ export default function ResumenEjecutivoPage() {
             />
           </div>
 
-          <div className="grid items-start gap-3 lg:grid-cols-[2fr_3fr]">
-            <section className="rounded border border-outline-variant/50 bg-surface-container-lowest p-4 text-on-surface">
+          <div className="grid gap-3 lg:grid-cols-[9fr_11fr]">
+            <section className="flex flex-col rounded border border-outline-variant/50 bg-surface-container-lowest p-4 text-on-surface">
               <h2 className="mb-1 text-title-md text-primary">Ventas por día</h2>
-              <Grafica dias={dias} conceptos={conceptos} />
+              <div className="flex flex-1 items-center">
+                <Grafica dias={dias} conceptos={conceptos} />
+              </div>
               <p className="mt-1 text-body-md text-on-surface-variant">
                 Barras: ventas del día por concepto. Línea punteada: tendencia (promedio de 7 días).
               </p>
