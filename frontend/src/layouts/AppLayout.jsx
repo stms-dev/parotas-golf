@@ -239,7 +239,7 @@ export default function AppLayout() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* ------------------------------------------------ navbar superior */}
-        <header className="sticky top-0 z-40 flex h-16 items-center justify-between gap-6 border-b border-outline-variant/50 bg-surface-container-lowest px-8">
+        <header className="sticky top-0 z-40 flex h-16 items-center justify-between gap-3 border-b border-outline-variant/50 bg-surface-container-lowest px-4 sm:gap-6 sm:px-8">
           <div className="flex min-w-0 flex-1 items-center gap-6">
             {/* Sin buscador global: cada pantalla busca lo suyo. El mostrador
                 entra por folio o pase QR, y el hotel por su propia lista. */}
@@ -256,11 +256,11 @@ export default function AppLayout() {
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-5">
+          <div className="flex shrink-0 items-center gap-3 sm:gap-5">
             {!isResumen && <RealtimeIndicator />}
             <Campanita />
-            <span className="h-5 w-px bg-outline-variant" />
-            <div className="text-right">
+            <span className="hidden h-5 w-px bg-outline-variant sm:block" />
+            <div className="hidden text-right sm:block">
               <p className="text-title-md leading-tight text-primary">{user?.full_name}</p>
               <p className="text-label-sm uppercase tracking-wider text-outline">
                 {isHotel ? 'Hotel Asociado' : ROL[user?.role]}
@@ -278,7 +278,7 @@ export default function AppLayout() {
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto px-8 py-6">
+        <main className="flex-1 overflow-y-auto px-3 py-4 sm:px-8 sm:py-6">
           {/* El diseño original trabaja a ~1700px de contenido; con un tope más
               estrecho las tablas se recortan y sobra franja vacía a la derecha. */}
           <div className="mx-auto w-full max-w-[1720px]">

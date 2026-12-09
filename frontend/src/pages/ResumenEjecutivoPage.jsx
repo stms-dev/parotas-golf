@@ -140,7 +140,53 @@ function TablaAvance({ datos }) {
   return (
     <section className="rounded border border-outline-variant/50 bg-surface-container-lowest p-4">
       <h2 className="mb-2 text-title-md text-primary">Ventas y avance</h2>
-      <div className="overflow-x-auto">
+      <ul className="space-y-2 md:hidden">
+        {filas.map((f) => (
+          <li key={f.concepto} className="rounded border border-outline-variant/40">
+            <button type="button" onClick={() => alternar(f.concepto)} className="w-full px-3 py-2 text-left">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="font-semibold">
+                  <span className="mr-2 inline-block w-3 text-outline">{abiertos[f.concepto] ? '▾' : '▸'}</span>
+                  {f.concepto}
+                </span>
+                <span className="font-mono font-semibold">{pesos(f.vendido.monto)}</span>
+              </div>
+              <p className="ml-5 text-label-md text-on-surface-variant">{entero(f.vendido.cantidad)} {f.unidad} vendidos</p>
+              <div className="mt-2 grid grid-cols-2 gap-2 text-label-md">
+                <div className="rounded bg-surface-container-low px-2 py-1">
+                  <p className="text-on-surface-variant">Utilizado</p>
+                  <p className="font-mono font-semibold text-estado-ok-text">{pesos(f.utilizado.monto)}</p>
+                </div>
+                <div className="rounded bg-amber-50 px-2 py-1">
+                  <p className="text-on-surface-variant">Por utilizar</p>
+                  <p className={`font-mono font-semibold ${falta(f.por_utilizar)}`}>{pesos(f.por_utilizar.monto)}</p>
+                </div>
+              </div>
+            </button>
+            {abiertos[f.concepto] && (
+              <ul className="border-t border-outline-variant/30 bg-surface-container-low/60">
+                {f.detalle.map((d) => (
+                  <li key={d.nombre} className="border-b border-outline-variant/20 px-3 py-2 text-label-md last:border-b-0">
+                    <div className="flex justify-between gap-2">
+                      <span className="min-w-0 break-words">{d.nombre}</span>
+                      <span className="font-mono">{pesos(d.vendido.monto)}</span>
+                    </div>
+                    <p className="text-on-surface-variant">
+                      {d.extra ? `${d.extra} · ` : ''}usado {pesos(d.utilizado.monto)} · falta {pesos(d.por_utilizar.monto)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+        <li className="grid grid-cols-3 gap-2 border-t-2 border-outline-variant pt-2 text-label-md font-semibold text-primary">
+          <span>Total<br /><span className="font-mono text-body-md">{pesos(total.vendido)}</span></span>
+          <span>Utilizado<br /><span className="font-mono text-body-md">{pesos(total.utilizado)}</span></span>
+          <span>Por utilizar<br /><span className="font-mono text-body-md">{pesos(total.por_utilizar)}</span></span>
+        </li>
+      </ul>
+      <div className="hidden overflow-x-auto md:block">
         <table className="min-w-full text-body-md">
           <thead className="text-label-sm uppercase tracking-wider text-on-surface-variant">
             <tr>
@@ -213,18 +259,19 @@ function TablaAvance({ datos }) {
             <span className="font-mono">{pesos(pc.monto)}</span>
           </button>
           {abiertos.__por_cobrar && (
-            <table className="min-w-full text-body-md text-on-surface-variant">
-              <tbody>
-                {pc.detalle.map((d) => (
-                  <tr key={d.tipo + d.folio} className="border-t border-amber-300/40">
-                    <td className="py-1.5 pl-8">{d.folio}</td>
-                    <td className="py-1.5 pl-3">{d.cliente}</td>
-                    <td className="py-1.5 pl-3">{d.fecha ? `Juega ${d.fecha.split('-').reverse().join('/')}` : d.tipo}</td>
-                    <td className="py-1.5 pr-3 text-right font-mono">{pesos(d.monto)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <ul className="text-body-md text-on-surface-variant">
+              {pc.detalle.map((d) => (
+                <li key={d.tipo + d.folio} className="flex items-start justify-between gap-3 border-t border-amber-300/40 px-3 py-2 pl-8">
+                  <div className="min-w-0">
+                    <p className="break-words">{d.cliente}</p>
+                    <p className="text-label-md">
+                      {d.folio} · {d.fecha ? `Juega ${d.fecha.split('-').reverse().join('/')}` : d.tipo}
+                    </p>
+                  </div>
+                  <span className="font-mono">{pesos(d.monto)}</span>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       )}
@@ -232,11 +279,11 @@ function TablaAvance({ datos }) {
   );
 }
 
-function Cifra({ titulo, valor, nota }) {
+function Cifra({ titulo, valor, nota, clase = '', grande = false }) {
   return (
-    <div className="rounded border border-outline-variant/50 bg-surface-container-lowest px-4 py-3">
+    <div className={`rounded border border-outline-variant/50 bg-surface-container-lowest px-4 py-3 ${clase}`}>
       <p className="text-label-sm uppercase tracking-wider text-outline">{titulo}</p>
-      <p className="text-headline-sm font-semibold tabular-nums text-primary">{valor}</p>
+      <p className={`font-semibold tabular-nums text-primary ${grande ? 'text-headline-md md:text-headline-sm' : 'text-headline-sm'}`}>{valor}</p>
       {nota && <p className="text-body-md text-on-surface-variant">{nota}</p>}
     </div>
   );
@@ -276,7 +323,7 @@ export default function ResumenEjecutivoPage() {
   const diasConVenta = useMemo(() => dias.filter((d) => d.total > 0).length, [dias]);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 p-4 lg:p-6">
+    <div className="mx-auto max-w-6xl space-y-4 p-1 sm:p-4 lg:p-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-headline-sm font-semibold text-primary">Resumen ejecutivo</h1>
@@ -284,12 +331,12 @@ export default function ResumenEjecutivoPage() {
             Ventas por concepto, en pesos. Se cuenta el día en que entró el dinero.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid w-full grid-cols-2 items-center gap-2 sm:flex sm:w-auto sm:flex-wrap">
           {cargando && datos && (
             <span
               role="status"
               aria-label="Cargando"
-              className="h-5 w-5 animate-spin rounded-full border-2 border-outline-variant border-t-primary-container"
+              className="col-span-2 mx-auto h-5 w-5 animate-spin rounded-full border-2 border-outline-variant border-t-primary-container sm:mx-0"
             />
           )}
           {ATAJOS.map((a) => (
@@ -297,7 +344,7 @@ export default function ResumenEjecutivoPage() {
               key={a.key}
               type="button"
               onClick={() => elegir(a.key)}
-              className={`rounded border px-3 py-1.5 text-body-md transition ${
+              className={`rounded border px-3 py-2 text-body-md transition sm:py-1.5 ${
                 atajo === a.key
                   ? 'border-primary bg-primary-container text-on-primary'
                   : 'border-outline-variant text-on-surface-variant hover:bg-surface-container'
@@ -311,7 +358,7 @@ export default function ResumenEjecutivoPage() {
             value={rango.start}
             max={rango.end}
             onChange={(e) => { setAtajo(''); setRango({ ...rango, start: e.target.value }); }}
-            className="rounded border border-outline-variant bg-transparent px-2 py-1.5 text-body-md"
+            className="min-w-0 rounded border border-outline-variant bg-transparent px-2 py-2 text-body-md sm:py-1.5"
             aria-label="Desde"
           />
           <input
@@ -319,7 +366,7 @@ export default function ResumenEjecutivoPage() {
             value={rango.end}
             min={rango.start}
             onChange={(e) => { setAtajo(''); setRango({ ...rango, end: e.target.value }); }}
-            className="rounded border border-outline-variant bg-transparent px-2 py-1.5 text-body-md"
+            className="min-w-0 rounded border border-outline-variant bg-transparent px-2 py-2 text-body-md sm:py-1.5"
             aria-label="Hasta"
           />
         </div>
@@ -331,17 +378,18 @@ export default function ResumenEjecutivoPage() {
       {datos && (
         <div className={`space-y-4 transition-opacity ${cargando ? 'pointer-events-none opacity-50' : ''}`}>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Cifra titulo="Ventas del periodo" valor={pesos(total)} />
+            <Cifra titulo="Ventas del periodo" valor={pesos(total)} clase="col-span-2 md:col-span-1" grande />
             <Cifra titulo="Partidas" valor={entero(partidas)} nota="reservas y pases" />
-            <Cifra
-              titulo="Promedio por día"
-              valor={pesos(dias.length ? total / dias.length : 0)}
-              nota={`${diasConVenta} de ${dias.length} días con venta`}
-            />
             <Cifra
               titulo="Por partida"
               valor={pesos(partidas ? total / partidas : 0)}
               nota="ingreso entre partidas"
+            />
+            <Cifra
+              titulo="Promedio por día"
+              valor={pesos(dias.length ? total / dias.length : 0)}
+              nota={`${diasConVenta} de ${dias.length} días con venta`}
+              clase="col-span-2 md:col-span-1"
             />
           </div>
 
@@ -356,7 +404,34 @@ export default function ResumenEjecutivoPage() {
 
             <section className="rounded border border-outline-variant/50 bg-surface-container-lowest p-4">
               <h2 className="mb-2 text-title-md text-primary">Por concepto</h2>
-              <table className="w-full text-body-md tabular-nums">
+              <ul className="space-y-3 md:hidden">
+                {conceptos.map((c) => {
+                  const t = datos.totales.por_concepto[c.clave];
+                  const pct = total ? Math.round((t.monto / total) * 100) : 0;
+                  return (
+                    <li key={c.clave}>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="flex items-center gap-2">
+                          <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: COLORES[c.clave] }} />
+                          {c.nombre}
+                        </span>
+                        <span className="font-mono font-semibold">{pesos(t.monto)}</span>
+                      </div>
+                      <div className="mt-1 h-1.5 overflow-hidden rounded bg-surface-container">
+                        <div className="h-full rounded" style={{ width: `${pct}%`, background: COLORES[c.clave] }} />
+                      </div>
+                      <p className="mt-0.5 text-label-md text-on-surface-variant">
+                        {pct}% · {t.partidas ? `${entero(t.partidas)} partidas` : 'sin partidas'}
+                      </p>
+                    </li>
+                  );
+                })}
+                <li className="flex items-baseline justify-between border-t-2 border-outline-variant pt-2 font-semibold">
+                  <span>Total · {entero(partidas)} partidas</span>
+                  <span className="font-mono">{pesos(total)}</span>
+                </li>
+              </ul>
+              <table className="hidden w-full text-body-md tabular-nums md:table">
                 <thead>
                   <tr className="text-left text-label-sm uppercase tracking-wider text-outline">
                     <th className="pb-1 font-medium">Concepto</th>
@@ -410,7 +485,29 @@ export default function ResumenEjecutivoPage() {
             </button>
             {verDetalle && (
               <div className="overflow-x-auto border-t border-outline-variant/30 px-4 pb-4">
-                <table className="w-full min-w-[720px] text-body-md tabular-nums">
+                <ul className="md:hidden">
+                  {[...dias].reverse().filter((d) => d.total > 0).map((d) => (
+                    <li key={d.fecha} className="border-b border-outline-variant/30 py-2 last:border-b-0">
+                      <div className="flex items-baseline justify-between">
+                        <span className="font-semibold">{corta(d.fecha)}</span>
+                        <span className="font-mono font-semibold">{pesos(d.total)}</span>
+                      </div>
+                      <p className="text-label-md text-on-surface-variant">{d.partidas} partidas</p>
+                      <div className="mt-1 space-y-0.5 text-label-md">
+                        {conceptos.filter((c) => d.por_concepto[c.clave].monto > 0).map((c) => (
+                          <div key={c.clave} className="flex justify-between">
+                            <span className="flex items-center gap-2">
+                              <span className="inline-block h-2 w-2 rounded-sm" style={{ background: COLORES[c.clave] }} />
+                              {c.nombre}
+                            </span>
+                            <span className="font-mono">{pesos(d.por_concepto[c.clave].monto)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                <table className="hidden w-full min-w-[720px] text-body-md tabular-nums md:table">
                   <thead>
                     <tr className="text-right text-label-sm uppercase tracking-wider text-outline">
                       <th className="py-2 text-left font-medium">Día</th>
