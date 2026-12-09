@@ -125,10 +125,10 @@ function Grafica({ dias, conceptos }) {
   );
 }
 
-function TablaCobranza({ datos }) {
+function TablaAvance({ datos }) {
   const [verPendientes, setVerPendientes] = useState(false);
   if (!datos) return null;
-  const { filas, total, pendientes, sin_pagar: sinPagar } = datos;
+  const { cuponeras, reservas, pendientes, sin_pagar: sinPagar } = datos;
   const barra = (avance) => (
     <div className="flex items-center gap-2">
       <div className="h-1.5 w-20 overflow-hidden rounded-full bg-outline-variant/40">
@@ -137,55 +137,55 @@ function TablaCobranza({ datos }) {
       <span className="w-10 text-right font-mono text-label-md text-on-surface-variant">{Math.round(avance)}%</span>
     </div>
   );
+  const filas = [
+    { nombre: 'Cuponeras', g: cuponeras, unidad: 'pases', detalle: `${entero(cuponeras.documentos)} cuponeras vendidas` },
+    { nombre: 'Reservas de golf', g: reservas, unidad: 'reservas', detalle: 'desde la apertura' },
+  ];
+  const celda = (x, color = '') => (
+    <>
+      <td className={`py-2.5 pl-4 text-right font-mono ${color}`}>{entero(x.cantidad)}</td>
+      <td className={`py-2.5 pl-3 text-right font-mono ${color}`}>{pesos(x.monto)}</td>
+    </>
+  );
   return (
     <section className="rounded border border-outline-variant/50 bg-surface-container-lowest">
       <div className="px-4 pb-1 pt-4">
         <h2 className="text-title-md text-primary">Ventas y avance</h2>
         <p className="text-body-md text-outline">
-          Lo vendido y cuánto de eso ya se utilizó. Reservas por fecha de juego; cuponeras por fecha de venta, a razón de
-          un valor por pase.
+          Acumulado desde la apertura. En cuponeras, cada pase vale el precio pagado entre sus pases; un pase vencido
+          sin usar cuenta como utilizado.
         </p>
       </div>
       <div className="overflow-x-auto px-4 pb-3">
         <table className="min-w-full text-body-md">
           <thead className="text-label-sm uppercase tracking-wider text-on-surface-variant">
-            <tr className="border-b border-outline-variant/50">
-              <th className="py-2 text-left font-medium">Concepto</th>
-              <th className="py-2 text-right font-medium">Vendido</th>
-              <th className="py-2 text-right font-medium">Utilizado</th>
-              <th className="py-2 text-right font-medium">Por utilizar</th>
-              <th className="py-2 pl-6 text-left font-medium">Avance</th>
+            <tr>
+              <th rowSpan={2} className="border-b border-outline-variant/50 py-2 text-left align-bottom font-medium">Concepto</th>
+              <th colSpan={2} className="pt-2 text-center font-medium">Vendido</th>
+              <th colSpan={2} className="pt-2 text-center font-medium">Utilizado</th>
+              <th colSpan={2} className="pt-2 text-center font-medium">Por utilizar</th>
+              <th rowSpan={2} className="border-b border-outline-variant/50 py-2 pl-6 text-left align-bottom font-medium">Avance</th>
+            </tr>
+            <tr className="border-b border-outline-variant/50 text-label-sm normal-case tracking-normal">
+              {['Cantidad', 'Importe', 'Cantidad', 'Importe', 'Cantidad', 'Importe'].map((t, i) => (
+                <th key={i} className="pb-2 pl-3 text-right font-normal">{t}</th>
+              ))}
             </tr>
           </thead>
           <tbody className="divide-y divide-outline-variant/30">
-            {filas.map((f) => (
-              <tr key={f.concepto}>
-                <td className="py-2.5">
-                  {f.concepto}
-                  {f.cantidad > 0 && (
-                    <span className="ml-2 text-label-sm text-outline">
-                      {entero(f.cantidad_utilizada)} de {entero(f.cantidad)} {f.unidad}
-                    </span>
-                  )}
+            {filas.map(({ nombre, g, unidad, detalle }) => (
+              <tr key={nombre}>
+                <td className="py-3">
+                  <div>{nombre}</div>
+                  <div className="text-label-sm text-outline">{detalle} · en {unidad}</div>
                 </td>
-                <td className="py-2.5 text-right font-mono">{pesos(f.vendido)}</td>
-                <td className="py-2.5 text-right font-mono text-estado-ok-text">{pesos(f.utilizado)}</td>
-                <td className={`py-2.5 text-right font-mono ${f.por_utilizar ? 'font-semibold text-amber-700' : 'text-outline'}`}>
-                  {f.por_utilizar ? pesos(f.por_utilizar) : '—'}
-                </td>
-                <td className="py-2.5 pl-6">{barra(f.avance)}</td>
+                {celda(g.total)}
+                {celda(g.utilizado, 'text-estado-ok-text')}
+                {celda(g.por_utilizar, g.por_utilizar.cantidad ? 'font-semibold text-amber-700' : 'text-outline')}
+                <td className="py-3 pl-6">{barra(g.avance)}</td>
               </tr>
             ))}
           </tbody>
-          <tfoot>
-            <tr className="border-t-2 border-outline-variant font-semibold text-primary">
-              <td className="py-3">Total</td>
-              <td className="py-3 text-right font-mono">{pesos(total.vendido)}</td>
-              <td className="py-3 text-right font-mono">{pesos(total.utilizado)}</td>
-              <td className="py-3 text-right font-mono">{total.por_utilizar ? pesos(total.por_utilizar) : '—'}</td>
-              <td className="py-3 pl-6">{barra(total.avance)}</td>
-            </tr>
-          </tfoot>
         </table>
         {sinPagar?.monto > 0 && (
           <p className="mt-2 text-label-md text-amber-700">
@@ -397,7 +397,7 @@ export default function ResumenEjecutivoPage() {
             </section>
           </div>
 
-          <TablaCobranza datos={datos?.cobranza} />
+          <TablaAvance datos={datos?.avance} />
 
           <section className="rounded border border-outline-variant/50 bg-surface-container-lowest">
             <button

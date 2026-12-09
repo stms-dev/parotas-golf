@@ -142,22 +142,27 @@ check("Las 14 columnas del formato, en orden", cab == ["Fecha", "Cliente", "Conc
 check("Una fila por renglón + el total", ws.max_row == len(filas) + 2, f"{ws.max_row}")
 check("Trae las hojas Resumen por día y Notas", {"Resumen por día", "Notas"} <= set(wb.sheetnames))
 
-print("\n3b. Ventas y avance del Resumen ejecutivo (utilizado / por utilizar)")
+print("\n3b. Avance acumulado del Resumen ejecutivo")
 c.post("/api/cuponeras", json={
     "titular_nombre": "Cliente Pendiente", "pases_total": 4, "hoyos_18": True, "hoyos_9": False,
     "precio_total": "3000", "precio_lista": "4000", "vence_el": (D + timedelta(days=90)).isoformat(),
     "correo": None, "pagada": False}, headers=ops)
-cb = c.get("/api/treasury/executive-summary", params={"start": D.isoformat(), "end": (D + timedelta(days=3)).isoformat()}, headers=adm).json()["cobranza"]
-fi = {x["concepto"]: x for x in cb["filas"]}
-cu = fi["Cuponeras"]
-check("Cuponeras: 14 pases vendidos, 3 usados (de la reserva con cuponera)", (cu["cantidad"], cu["cantidad_utilizada"]) == (14, 3), str(cu))
-check("Cuponera de $9,000 / 10 pases: 3 pases = $2,700 utilizados", cu["vendido"] == 12000 and cu["utilizado"] == 2700 and cu["por_utilizar"] == 9300, str(cu))
-check("Tienda no deja nada por utilizar", fi["Tienda"]["por_utilizar"] == 0 and fi["Tienda"]["vendido"] == 480)
-check("Reservas: lo que ya jugó + lo que falta = lo vendido", fi["Reservas de golf"]["utilizado"] + fi["Reservas de golf"]["por_utilizar"] == fi["Reservas de golf"]["vendido"], str(fi["Reservas de golf"]))
-check("El total suma las filas", cb["total"]["vendido"] == sum(x["vendido"] for x in cb["filas"]) and
-      cb["total"]["vendido"] == cb["total"]["utilizado"] + cb["total"]["por_utilizar"], str(cb["total"]))
-check("Lo sin pagar se avisa aparte ($3,000 de la cuponera pendiente)", cb["sin_pagar"]["monto"] == 3000 and cb["sin_pagar"]["operaciones"] == 1, str(cb["sin_pagar"]))
-check("Las cuponeras con pases por usar salen con su vencimiento", any(x["tipo"] == "Cuponera" and x["cantidad"] > 0 and x["fecha"] for x in cb["pendientes"]))
+av = c.get("/api/treasury/executive-summary", params=q, headers=adm).json()["avance"]
+cu, rs = av["cuponeras"], av["reservas"]
+check("Cuponeras: 2 cuponeras, 14 pases, 3 usados, 11 por usar", (cu["documentos"], cu["total"]["cantidad"], cu["utilizado"]["cantidad"], cu["por_utilizar"]["cantidad"]) == (2, 14, 3, 11), str(cu))
+check("Importes: $12,000 vendido = $2,700 utilizado + $9,300 por utilizar", (cu["total"]["monto"], cu["utilizado"]["monto"], cu["por_utilizar"]["monto"]) == (12000, 2700, 9300), str(cu))
+check("Reservas: utilizado + por utilizar = total", rs["utilizado"]["cantidad"] + rs["por_utilizar"]["cantidad"] == rs["total"]["cantidad"] and
+      rs["utilizado"]["monto"] + rs["por_utilizar"]["monto"] == rs["total"]["monto"], str(rs))
+check("Lo sin pagar se avisa aparte ($3,000)", av["sin_pagar"]["monto"] == 3000 and av["sin_pagar"]["operaciones"] == 1, str(av["sin_pagar"]))
+check("Las cuponeras con pases por usar salen con su vencimiento", any(x["tipo"] == "Cuponera" and x["cantidad"] > 0 and x["fecha"] for x in av["pendientes"]))
+b2 = reservar(2, modalidad="PARTIDA_ABIERTA")
+from app.core.database import SessionLocal  # noqa: E402
+from app.modules.booking.models import Reservation  # noqa: E402
+with SessionLocal() as _s:
+    _s.query(Reservation).filter(Reservation.id == b2["id"]).update({"status": "CONFIRMADA"})
+    _s.commit()
+av2 = c.get("/api/treasury/executive-summary", params=q, headers=adm).json()["avance"]["reservas"]
+check("Una reserva futura confirmada cuenta como por jugar", av2["por_utilizar"]["cantidad"] == rs["por_utilizar"]["cantidad"] + 1, str(av2))
 
 print("\n4. Permisos y fechas")
 check("Recepción no ve la facturación", c.get("/api/treasury/facturacion", params=q, headers=rec).status_code == 403)
