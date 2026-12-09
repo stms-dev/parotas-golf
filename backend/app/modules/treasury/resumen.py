@@ -68,11 +68,14 @@ def avance_acumulado(db: Session) -> dict:
     Cada concepto trae su total y su detalle (cada cuponera, cada producto, cada
     servicio). Reglas:
 
+    Solo cuenta lo que ya se cobró; lo confirmado y aún sin pagar sale aparte en
+    «por cobrar» y entra a las ventas el día que se paga.
+
     - Cuponeras: cada pase vale el precio entre los pases. Un pase sin usar de
       una cuponera vencida ya no se espera y cuenta como utilizado.
     - Green Fee, Práctica y Servicios: lo de una reserva confirmada que aún no
-      llega queda por utilizar; el resto ya se utilizó. Lo que no se presentó
-      cuenta por lo que pagó. El jugador cubierto por cuponera no se repite aquí.
+      llega queda por utilizar; el resto ya se utilizó. Lo que no se presentó o
+      se canceló cuenta por lo que pagó (y se da por utilizado). El jugador cubierto por cuponera no se repite aquí.
     - Replay y Tienda se entregan al cobrarse: todo está utilizado.
     """
     from collections import OrderedDict as OD
@@ -108,7 +111,12 @@ def avance_acumulado(db: Session) -> dict:
     # --- cuponeras
     g = grupo("Cuponeras", "pases")
     hoy_ = hoy()
+    por_cobrar: list = []
     for cp in db.execute(select(Cuponera).where(Cuponera.cancelada.is_(False)).order_by(Cuponera.created_at)).scalars():
+        if cp.pago_estado != "PAGADA":
+            por_cobrar.append({"folio": cp.folio, "cliente": cp.titular_nombre, "fecha": None,
+                               "tipo": "Cuponera", "monto": money(cp.precio_total)})
+            continue
         total = cp.pases_total or 0
         usados = min(cp.pases_usados or 0, total)
         monto = money(cp.precio_total)
@@ -116,25 +124,27 @@ def avance_acumulado(db: Session) -> dict:
         vencida = cp.vence_el < hoy_
         sumar(g, f"{cp.folio} · {cp.titular_nombre}", total, monto,
               total if vencida else usados, monto if vencida else money(por_pase * usados),
-              f"Vence {cp.vence_el.strftime('%d/%m/%Y')}" + ("" if cp.pago_estado == "PAGADA" else " · pago pendiente"))
+              f"Vence {cp.vence_el.strftime('%d/%m/%Y')}")
 
     # --- reservas: green fee, práctica y servicios
     for rv in db.execute(select(Reservation)).scalars():
         est = estado(rv)
-        if est in ("PENDIENTE", "CANCELADA"):
-            continue
         lineas = _lineas_de_reserva(rv)
         if any(getattr(pl, "cuponera_uso_id", None) for pl in rv.players):
             # Lo de los jugadores cubiertos con cuponera ya está en Cuponeras, no se repite aquí.
             lineas = [ln for ln in lineas if ln["concepto"] != "Otros"]
         suma = sum((ln["total"] for ln in lineas), ZERO)
-        if est == "NO_SHOW":
-            pagado = sum((money((p.amount_mxn or ZERO) - (p.change_mxn or ZERO))
-                          for p in rv.payments if not p.is_voided and p.replay_id is None), ZERO)
-            factor = (pagado / suma) if suma else ZERO
-        else:
-            factor = Decimal("1")
-        hecho = est != "CONFIRMADA"
+        pagado = sum((money((p.amount_mxn or ZERO) - (p.change_mxn or ZERO))
+                      for p in rv.payments
+                      if not p.is_voided and p.replay_id is None and str(getattr(p.method, "value", p.method)) != "CUPONERA"), ZERO)
+        if est in ("CONFIRMADA", "CHECK_IN", "EN_JUEGO", "COMPLETADA") and suma - pagado > 1:
+            por_cobrar.append({"folio": rv.folio if hasattr(rv, "folio") else str(rv.id), "cliente": rv.holder_name,
+                               "fecha": rv.tee_slot.slot_date if rv.tee_slot else None, "tipo": "Reserva",
+                               "monto": money(suma - pagado)})
+        factor = min(Decimal("1"), (pagado / suma) if suma else ZERO)
+        if factor <= 0:
+            continue
+        hecho = est not in ("PENDIENTE", "CONFIRMADA")
         for ln in lineas:
             nombre = {"Green Fee": "Green Fee", "Práctica": "Práctica",
                       "Servicio adicional": "Servicios adicionales"}.get(ln["concepto"], "Green Fee")
@@ -178,7 +188,11 @@ def avance_acumulado(db: Session) -> dict:
         filas.append({"concepto": x["concepto"], "unidad": x["unidad"], **salida(x), "detalle": detalle})
     vend = sum(f["vendido"]["monto"] for f in filas)
     util = sum(f["utilizado"]["monto"] for f in filas)
-    return {"filas": filas, "total": {"vendido": vend, "utilizado": util, "por_utilizar": vend - util}}
+    por_cobrar.sort(key=lambda x: (x["fecha"] is None, x["fecha"] or date.min, x["folio"]))
+    return {"filas": filas, "total": {"vendido": vend, "utilizado": util, "por_utilizar": vend - util},
+            "por_cobrar": {"cantidad": len(por_cobrar), "monto": int(sum((x["monto"] for x in por_cobrar), ZERO)),
+                           "detalle": [{**x, "monto": int(x["monto"]),
+                                        "fecha": x["fecha"].isoformat() if x["fecha"] else None} for x in por_cobrar]}}
 
 
 def resumen(db: Session, inicio: date, fin: date) -> dict:

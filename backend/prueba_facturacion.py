@@ -167,13 +167,17 @@ with SessionLocal() as _s:
 av = c.get("/api/treasury/executive-summary", params=q, headers=adm).json()["avance"]
 fi = {x["concepto"]: x for x in av["filas"]}
 cu = fi["Cuponeras"]
-check("Cuponeras: 14 pases · $12,000 vendido", (cu["vendido"]["cantidad"], cu["vendido"]["monto"]) == (14, 12000), str(cu["vendido"]))
-check("Cuponeras: 3 pases usados = $2,700; faltan 11 = $9,300", (cu["utilizado"]["cantidad"], cu["utilizado"]["monto"], cu["por_utilizar"]["cantidad"], cu["por_utilizar"]["monto"]) == (3, 2700, 11, 9300))
-check("Cada cuponera sale en el detalle", {d["nombre"].split(" ·")[0] for d in cu["detalle"]} == {"CUP-0001", "CUP-0002"}, str([d["nombre"] for d in cu["detalle"]]))
+check("Cuponeras: solo la pagada (10 pases · $9,000)", (cu["vendido"]["cantidad"], cu["vendido"]["monto"]) == (10, 9000), str(cu["vendido"]))
+check("Cuponeras: 3 pases usados = $2,700; faltan 7 = $6,300", (cu["utilizado"]["cantidad"], cu["utilizado"]["monto"], cu["por_utilizar"]["cantidad"], cu["por_utilizar"]["monto"]) == (3, 2700, 7, 6300))
+check("Solo la cuponera pagada sale en el detalle", len(cu["detalle"]) == 1, str([d["nombre"] for d in cu["detalle"]]))
+pcb = av["por_cobrar"]
+check("Por cobrar incluye la cuponera sin pagar ($3,000)", any(x["tipo"] == "Cuponera" and x["monto"] == 3000 for x in pcb["detalle"]), str(pcb))
+check("Por cobrar incluye la reserva confirmada sin pagar", any(x["tipo"] == "Reserva" and x["folio"] == b2["folio"] and x["monto"] > 0 for x in pcb["detalle"]), str(pcb))
+check("Por cobrar: el total es la suma de su detalle", pcb["monto"] == sum(x["monto"] for x in pcb["detalle"]) and pcb["cantidad"] == len(pcb["detalle"]))
 gf = fi["Green Fee"]
-check("Green Fee: la reserva futura queda por utilizar", gf["por_utilizar"]["cantidad"] == 2 and gf["por_utilizar"]["monto"] > 0, str(gf["por_utilizar"]))
-check("Green Fee no repite al jugador cubierto por cuponera (1 de la reserva con cuponera + 2 + 2)",
-      gf["vendido"]["cantidad"] == 1 + 2 + 2, str(gf["vendido"]))
+check("Green Fee: la reserva confirmada sin pagar NO cuenta (está en por cobrar)", gf["por_utilizar"]["cantidad"] == 0, str(gf["por_utilizar"]))
+check("Green Fee no repite al jugador cubierto por cuponera (1 de la reserva con cuponera + 2 ya pagados)",
+      gf["vendido"]["cantidad"] == 1 + 2, str(gf["vendido"]))
 check("Replay: $1,200 todo utilizado", fi["Replay"]["vendido"]["monto"] == 1200 and fi["Replay"]["por_utilizar"]["monto"] == 0, str(fi.get("Replay")))
 tie = [x for k, x in fi.items() if k.startswith("Tienda")]
 check("Tienda: $480 + la venta con tarjeta, todo utilizado, con su producto en el detalle", sum(x["vendido"]["monto"] for x in tie) == 480 + float(p0["precio"]) and all(x["por_utilizar"]["monto"] == 0 for x in tie) and all(x["detalle"] for x in tie))

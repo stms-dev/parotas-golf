@@ -128,7 +128,7 @@ function Grafica({ dias, conceptos }) {
 function TablaAvance({ datos }) {
   const [abiertos, setAbiertos] = useState({});
   if (!datos) return null;
-  const { filas, total } = datos;
+  const { filas, total, por_cobrar: pc } = datos;
   const alternar = (k) => setAbiertos((o) => ({ ...o, [k]: !o[k] }));
   const num = (x, color = '') => (
     <>
@@ -199,6 +199,35 @@ function TablaAvance({ datos }) {
           </tfoot>
         </table>
       </div>
+      {pc && pc.cantidad > 0 && (
+        <div className="mt-3 rounded border border-amber-300/60 bg-amber-50/50">
+          <button
+            type="button"
+            onClick={() => alternar('__por_cobrar')}
+            className="flex w-full items-center justify-between px-3 py-2 text-left text-body-md font-semibold text-amber-800"
+          >
+            <span>
+              <span className="mr-2 inline-block w-3">{abiertos.__por_cobrar ? '▾' : '▸'}</span>
+              Por cobrar · {entero(pc.cantidad)} {pc.cantidad === 1 ? 'pendiente' : 'pendientes'}
+            </span>
+            <span className="font-mono">{pesos(pc.monto)}</span>
+          </button>
+          {abiertos.__por_cobrar && (
+            <table className="min-w-full text-body-md text-on-surface-variant">
+              <tbody>
+                {pc.detalle.map((d) => (
+                  <tr key={d.tipo + d.folio} className="border-t border-amber-300/40">
+                    <td className="py-1.5 pl-8">{d.folio}</td>
+                    <td className="py-1.5 pl-3">{d.cliente}</td>
+                    <td className="py-1.5 pl-3">{d.fecha ? `Juega ${d.fecha.split('-').reverse().join('/')}` : d.tipo}</td>
+                    <td className="py-1.5 pr-3 text-right font-mono">{pesos(d.monto)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
     </section>
   );
 }
@@ -256,6 +285,13 @@ export default function ResumenEjecutivoPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {cargando && datos && (
+            <span
+              role="status"
+              aria-label="Cargando"
+              className="h-5 w-5 animate-spin rounded-full border-2 border-outline-variant border-t-primary-container"
+            />
+          )}
           {ATAJOS.map((a) => (
             <button
               key={a.key}
@@ -293,7 +329,7 @@ export default function ResumenEjecutivoPage() {
       {cargando && !datos && <Spinner label="Cargando resumen…" />}
 
       {datos && (
-        <>
+        <div className={`space-y-4 transition-opacity ${cargando ? 'pointer-events-none opacity-50' : ''}`}>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <Cifra titulo="Ventas del periodo" valor={pesos(total)} />
             <Cifra titulo="Partidas" valor={entero(partidas)} nota="reservas y pases" />
@@ -412,7 +448,7 @@ export default function ResumenEjecutivoPage() {
               </div>
             )}
           </section>
-        </>
+        </div>
       )}
     </div>
   );
