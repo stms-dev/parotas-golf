@@ -502,9 +502,12 @@ def _anotar_tarjeta(referencia: str, payment_intent: str) -> None:
             pago = s.query(Payment).filter(Payment.reference == referencia).first()
             if pago:
                 if pago.notes:
-                    pago.notes = pago.notes.replace(
-                        "tarjeta ····----", f"{tarjeta['marca']} ····{tarjeta.get('ultimos4') or '----'}", 1
+                    # Link no trae dígitos: se anota solo «Link».
+                    anotacion = (
+                        f"{tarjeta['marca']} ····{tarjeta['ultimos4']}"
+                        if tarjeta.get("ultimos4") else tarjeta["marca"]
                     )
+                    pago.notes = pago.notes.replace("tarjeta ····----", anotacion, 1)
                 # Débito o crédito, según Stripe. Es para nosotros: el cliente no lo ve.
                 if tarjeta.get("tipo") and not pago.tipo_tarjeta:
                     pago.tipo_tarjeta = tarjeta["tipo"]

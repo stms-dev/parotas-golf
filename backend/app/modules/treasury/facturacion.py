@@ -86,7 +86,7 @@ def _fila(*, fecha: date, cliente: str, concepto: str, producto: str, cantidad: 
     }
 
 
-TIPOS_DE_TARJETA = {"DEBITO": "débito", "CREDITO": "crédito", "PREPAGO": "prepago"}
+TIPOS_DE_TARJETA = {"DEBITO": "débito", "CREDITO": "crédito", "PREPAGO": "prepago", "LINK": "Link"}
 
 
 def _etiqueta_tarjeta(metodo: str, tipo: Optional[str]) -> str:

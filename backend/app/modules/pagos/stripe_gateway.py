@@ -237,7 +237,12 @@ def datos_de_tarjeta(payment_intent: Optional[str]) -> dict:
     try:
         s = _cliente()
         intento = s.PaymentIntent.retrieve(payment_intent, expand=["latest_charge"])
-        tarjeta = intento["latest_charge"]["payment_method_details"]["card"]
+        detalle = intento["latest_charge"]["payment_method_details"]
+        if detalle.get("type") == "link":
+            # Link es la cartera de Stripe: no dice si la tarjeta de fondo es de
+            # débito o de crédito, así que se anota como «Link».
+            return {"marca": "Link", "tipo": "LINK"}
+        tarjeta = detalle["card"]
         return {"marca": tarjeta["brand"], "ultimos4": tarjeta["last4"],
                 "tipo": {"credit": "CREDITO", "debit": "DEBITO", "prepaid": "PREPAGO"}.get(tarjeta.get("funding"))}
     except Exception as error:  # noqa: BLE001 — nunca debe tirar el aviso del pago
