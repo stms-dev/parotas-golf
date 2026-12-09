@@ -125,6 +125,53 @@ function Grafica({ dias, conceptos }) {
   );
 }
 
+function TablaCuponeras({ datos }) {
+  const d = datos || { vendidas: {}, llegaron: {}, faltan: {}, detalle: [] };
+  const tarjeta = (titulo, x, tono) => (
+    <div className="rounded border border-outline-variant/50 px-4 py-3">
+      <p className="text-label-sm uppercase tracking-wider text-on-surface-variant">{titulo}</p>
+      <p className={`font-serif text-headline-sm ${tono}`}>{pesos(x.monto)}</p>
+      <p className="text-body-md text-outline">{entero(x.cuponeras)} cuponeras</p>
+    </div>
+  );
+  return (
+    <section className="rounded border border-outline-variant/50 bg-surface-container-lowest p-4">
+      <h2 className="text-title-md text-primary">Cuponeras: lo que llegó y lo que falta</h2>
+      <p className="mb-3 text-body-md text-outline">De las cuponeras vendidas en el periodo.</p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        {tarjeta('Vendidas', d.vendidas, 'text-primary')}
+        {tarjeta('Ya llegó', d.llegaron, 'text-estado-ok-text')}
+        {tarjeta('Falta por llegar', d.faltan, d.faltan.monto ? 'text-amber-700' : 'text-primary')}
+      </div>
+      {d.detalle.length > 0 && (
+        <div className="mt-3 overflow-x-auto">
+          <table className="min-w-full text-body-md">
+            <thead className="text-label-sm uppercase text-on-surface-variant">
+              <tr>
+                {['Folio', 'Titular', 'Pases', 'Monto', 'Vendida', 'Estado'].map((t) => (
+                  <th key={t} className={`px-2 py-1.5 ${t === 'Monto' || t === 'Pases' ? 'text-right' : 'text-left'}`}>{t}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-outline-variant/30">
+              {d.detalle.map((c) => (
+                <tr key={c.folio} className={c.llego ? '' : 'bg-amber-50'}>
+                  <td className="px-2 py-1.5 font-mono">{c.folio}</td>
+                  <td className="px-2 py-1.5">{c.titular}</td>
+                  <td className="px-2 py-1.5 text-right">{c.pases}</td>
+                  <td className="px-2 py-1.5 text-right font-mono">{pesos(c.monto)}</td>
+                  <td className="px-2 py-1.5">{corta(c.vendida_el)}</td>
+                  <td className="px-2 py-1.5">{c.llego ? `Llegó el ${corta(c.pagada_el)}` : 'Falta por llegar'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function Cifra({ titulo, valor, nota }) {
   return (
     <div className="rounded border border-outline-variant/50 bg-surface-container-lowest px-4 py-3">
@@ -281,6 +328,8 @@ export default function ResumenEjecutivoPage() {
               </table>
             </section>
           </div>
+
+          <TablaCuponeras datos={datos?.cuponeras} />
 
           <section className="rounded border border-outline-variant/50 bg-surface-container-lowest">
             <button

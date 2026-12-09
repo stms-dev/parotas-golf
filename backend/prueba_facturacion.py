@@ -124,6 +124,12 @@ check("El resumen suma los renglones", Decimal(f["total"]) == sum(Decimal(x["tot
 chico = c.get("/api/treasury/facturacion", params={**q, "limite": 3}, headers=ops).json()
 check("El límite recorta la vista previa, no los totales", len(chico["filas"]) == 3 and chico["total"] == f["total"])
 
+print("\n2b. El producto sale con su detalle, como en Tienda")
+tienda = [x for x in filas if x["concepto"] in ("Pro Shop", "Alimentos y bebidas")]
+check("El producto de Tienda trae marca/talla si existen", all(x["producto"] for x in tienda) and
+      any(" · " in x["producto"] for x in tienda) or not any((p0.get("marca") or p0.get("talla")) for p0 in [p0]),
+      str([x["producto"] for x in tienda]))
+
 print("\n3. El Excel")
 r = c.get("/api/treasury/facturacion/excel", params=q, headers=ops)
 check("Descarga un .xlsx", r.status_code == 200 and "spreadsheetml" in r.headers["content-type"]
@@ -135,6 +141,16 @@ check("Las 14 columnas del formato, en orden", cab == ["Fecha", "Cliente", "Conc
       "Descuento", "IVA", "Otros impuestos", "Total", "Método de pago", "Folio", "Estatus"], str(cab))
 check("Una fila por renglón + el total", ws.max_row == len(filas) + 2, f"{ws.max_row}")
 check("Trae las hojas Resumen por día y Notas", {"Resumen por día", "Notas"} <= set(wb.sheetnames))
+
+print("\n3b. Cuponeras del Resumen ejecutivo: llegó / falta")
+c.post("/api/cuponeras", json={
+    "titular_nombre": "Cliente Pendiente", "pases_total": 4, "hoyos_18": True, "hoyos_9": False,
+    "precio_total": "3000", "precio_lista": "4000", "vence_el": (D + timedelta(days=90)).isoformat(),
+    "correo": None, "pagada": False}, headers=ops)
+ej = c.get("/api/treasury/executive-summary", params=q, headers=adm).json()["cuponeras"]
+check("Vendidas = llegaron + faltan", ej["vendidas"]["monto"] == ej["llegaron"]["monto"] + ej["faltan"]["monto"], str(ej["vendidas"]))
+check("Llegaron $9,000 y faltan $3,000", ej["llegaron"]["monto"] == 9000 and ej["faltan"]["monto"] == 3000, f"{ej['llegaron']} {ej['faltan']}")
+check("Cada cuponera trae su estado y fechas", len(ej["detalle"]) == 2 and any(x["llego"] and x["pagada_el"] for x in ej["detalle"]))
 
 print("\n4. Permisos y fechas")
 check("Recepción no ve la facturación", c.get("/api/treasury/facturacion", params=q, headers=rec).status_code == 403)

@@ -62,6 +62,42 @@ def _vacio() -> Dict:
     return {"monto": ZERO, "partidas": 0}
 
 
+def cuponeras_del_periodo(db: Session, inicio: date, fin: date) -> dict:
+    """Cuponeras vendidas en el periodo: cuánto ya llegó y cuánto falta por llegar.
+
+    Se agrupan por el día en que se vendieron (se dio de alta la cuponera). Una
+    cuponera «llegó» cuando su pago está confirmado; si no, falta por llegar.
+    """
+    desde = datetime.combine(inicio - timedelta(days=1), datetime.min.time())
+    hasta = datetime.combine(fin + timedelta(days=2), datetime.min.time())
+    filas = db.execute(
+        select(Cuponera).where(
+            Cuponera.cancelada.is_(False), Cuponera.created_at >= desde, Cuponera.created_at < hasta
+        ).order_by(Cuponera.created_at)
+    ).scalars().all()
+    detalle = []
+    acum = {"vendidas": [0, ZERO], "llegaron": [0, ZERO], "faltan": [0, ZERO]}
+    for c in filas:
+        vendida = _fecha_local(c.created_at)
+        if not (inicio <= vendida <= fin):
+            continue
+        monto = money(c.precio_total)
+        llego = c.pago_estado == "PAGADA" and c.pagada_en is not None
+        for clave in ("vendidas", "llegaron" if llego else "faltan"):
+            acum[clave][0] += 1
+            acum[clave][1] += monto
+        detalle.append({
+            "folio": c.folio, "titular": c.titular_nombre, "pases": c.pases_total, "monto": int(monto),
+            "vendida_el": vendida.isoformat(), "llego": llego,
+            "pagada_el": _fecha_local(c.pagada_en).isoformat() if llego else None,
+            "referencia": c.pago_referencia or "",
+        })
+    return {
+        **{k: {"cuponeras": v[0], "monto": int(v[1])} for k, v in acum.items()},
+        "detalle": detalle,
+    }
+
+
 def resumen(db: Session, inicio: date, fin: date) -> dict:
     dias: "OrderedDict[date, dict]" = OrderedDict()
     reservas_de: Dict[tuple, Set[int]] = {}
@@ -154,6 +190,7 @@ def resumen(db: Session, inicio: date, fin: date) -> dict:
         "fin": fin,
         "conceptos": [{"clave": c, "nombre": n} for c, n in CONCEPTOS],
         "dias": lista,
+        "cuponeras": cuponeras_del_periodo(db, inicio, fin),
         "totales": {
             "por_concepto": {c: {"monto": entero(totales[c]["monto"]), "partidas": totales[c]["partidas"]}
                              for c, _ in CONCEPTOS},

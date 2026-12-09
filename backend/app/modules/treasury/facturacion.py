@@ -19,6 +19,7 @@ Reglas que mantienen las cuentas cuadradas con "Ventas totales":
 from __future__ import annotations
 
 import io
+import re
 from collections import OrderedDict
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -30,7 +31,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.modules.billing.models import Payment
 from app.modules.booking.models import Reservation
 from app.modules.cuponeras.models import Cuponera
-from app.modules.tienda.models import TiendaVenta
+from app.modules.tienda.models import TiendaProducto, TiendaVenta
 from app.modules.treasury.ventas import _fecha_local
 from app.shared.money import ZERO, money
 
@@ -209,12 +210,31 @@ def _filas_de_replay(pago: Payment, dia: date) -> Dict:
 
 
 # --------------------------------------------------------------------- tienda
-def _filas_de_tienda(v: TiendaVenta) -> List[Dict]:
+def _nombre_de_producto(linea, producto) -> str:
+    """Producto con su detalle, como se ve en Tienda: «Cerveza Lata · Xxlager · 355 ml»."""
+    nombre = linea.descripcion.title().replace("Marca:", "marca:")
+    partes = [nombre]
+    marca = (getattr(producto, "marca", None) or "").strip()
+    talla = (getattr(producto, "talla", None) or "").strip()
+    vacio = ("N/A", "NA", "-", "—")
+    if marca.upper() in vacio:
+        marca = ""
+    if talla.upper() in vacio:
+        talla = ""
+    if marca and marca.lower() not in nombre.lower():
+        partes.append(marca.title())
+    if talla and talla.lower() not in nombre.lower():
+        talla = re.sub(r"(?<=\d)\s*(ml|lt|l|kg|g|oz)\b", lambda m: " " + m.group(1).lower(), talla, flags=re.I)
+        partes.append(talla if any(c.isdigit() for c in talla) else talla.title())
+    return " · ".join(partes)
+
+
+def _filas_de_tienda(v: TiendaVenta, productos: Dict) -> List[Dict]:
     lineas = [
         {
             "concepto": "Alimentos y bebidas"
             if any(w in l.descripcion.upper() for w in PALABRAS_ALIMENTOS) else "Pro Shop",
-            "producto": l.descripcion.title().replace("Marca:", "marca:"),
+            "producto": _nombre_de_producto(l, productos.get(l.producto_id)),
             "cantidad": l.cantidad, "total": money(l.total), "descuento": ZERO,
         }
         for l in v.lineas
@@ -277,8 +297,12 @@ def filas_de_facturacion(db: Session, inicio: date, fin: date) -> List[Dict]:
             TiendaVenta.estado == "PAGADA", TiendaVenta.fecha >= inicio, TiendaVenta.fecha <= fin
         )
     ).scalars().all()
+    ids = {l.producto_id for v in ventas for l in v.lineas}
+    productos = {}
+    if ids:
+        productos = {p.id: p for p in db.execute(select(TiendaProducto).where(TiendaProducto.id.in_(ids))).scalars()}
     for v in ventas:
-        filas += _filas_de_tienda(v)
+        filas += _filas_de_tienda(v, productos)
 
     # --- cuponeras: el dinero entra el día que se confirma el pago
     cuponeras = db.execute(
