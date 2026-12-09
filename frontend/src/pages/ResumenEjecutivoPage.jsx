@@ -9,7 +9,7 @@
  * Se cuenta lo que entró el día del cobro. «Partidas» son las reservas
  * distintas detrás del ingreso; en cuponeras, los pases vendidos.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 
 import { treasuryApi } from '../api/client';
 import { Alert, Spinner } from '../components/ui';
@@ -126,116 +126,79 @@ function Grafica({ dias, conceptos }) {
 }
 
 function TablaAvance({ datos }) {
-  const [verPendientes, setVerPendientes] = useState(false);
+  const [abiertos, setAbiertos] = useState({});
   if (!datos) return null;
-  const { cuponeras, reservas, pendientes, sin_pagar: sinPagar } = datos;
-  const barra = (avance) => (
-    <div className="flex items-center gap-2">
-      <div className="h-1.5 w-20 overflow-hidden rounded-full bg-outline-variant/40">
-        <div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(avance, 100)}%` }} />
-      </div>
-      <span className="w-10 text-right font-mono text-label-md text-on-surface-variant">{Math.round(avance)}%</span>
-    </div>
-  );
-  const filas = [
-    { nombre: 'Cuponeras', g: cuponeras, unidad: 'pases', detalle: `${entero(cuponeras.documentos)} cuponeras vendidas` },
-    { nombre: 'Reservas de golf', g: reservas, unidad: 'reservas', detalle: 'desde la apertura' },
-  ];
-  const celda = (x, color = '') => (
+  const { filas, total } = datos;
+  const alternar = (k) => setAbiertos((o) => ({ ...o, [k]: !o[k] }));
+  const num = (x, color = '') => (
     <>
-      <td className={`py-2.5 pl-4 text-right font-mono ${color}`}>{entero(x.cantidad)}</td>
-      <td className={`py-2.5 pl-3 text-right font-mono ${color}`}>{pesos(x.monto)}</td>
+      <td className={`py-2 pl-4 text-right font-mono ${color}`}>{entero(x.cantidad)}</td>
+      <td className={`py-2 pl-2 text-right font-mono ${color}`}>{pesos(x.monto)}</td>
     </>
   );
+  const falta = (x) => (x.cantidad || x.monto ? 'font-semibold text-amber-700' : 'text-outline');
   return (
-    <section className="rounded border border-outline-variant/50 bg-surface-container-lowest">
-      <div className="px-4 pb-1 pt-4">
-        <h2 className="text-title-md text-primary">Ventas y avance</h2>
-        <p className="text-body-md text-outline">
-          Acumulado desde la apertura. En cuponeras, cada pase vale el precio pagado entre sus pases; un pase vencido
-          sin usar cuenta como utilizado.
-        </p>
-      </div>
-      <div className="overflow-x-auto px-4 pb-3">
+    <section className="rounded border border-outline-variant/50 bg-surface-container-lowest p-4">
+      <h2 className="mb-2 text-title-md text-primary">Ventas y avance</h2>
+      <div className="overflow-x-auto">
         <table className="min-w-full text-body-md">
           <thead className="text-label-sm uppercase tracking-wider text-on-surface-variant">
             <tr>
               <th rowSpan={2} className="border-b border-outline-variant/50 py-2 text-left align-bottom font-medium">Concepto</th>
+              <th rowSpan={2} className="border-b border-outline-variant/50 py-2 pl-4 text-left align-bottom font-medium">Unidad</th>
               <th colSpan={2} className="pt-2 text-center font-medium">Vendido</th>
               <th colSpan={2} className="pt-2 text-center font-medium">Utilizado</th>
               <th colSpan={2} className="pt-2 text-center font-medium">Por utilizar</th>
-              <th rowSpan={2} className="border-b border-outline-variant/50 py-2 pl-6 text-left align-bottom font-medium">Avance</th>
             </tr>
             <tr className="border-b border-outline-variant/50 text-label-sm normal-case tracking-normal">
-              {['Cantidad', 'Importe', 'Cantidad', 'Importe', 'Cantidad', 'Importe'].map((t, i) => (
+              {['Cant.', 'Importe', 'Cant.', 'Importe', 'Cant.', 'Importe'].map((t, i) => (
                 <th key={i} className="pb-2 pl-3 text-right font-normal">{t}</th>
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-outline-variant/30">
-            {filas.map(({ nombre, g, unidad, detalle }) => (
-              <tr key={nombre}>
-                <td className="py-3">
-                  <div>{nombre}</div>
-                  <div className="text-label-sm text-outline">{detalle} · en {unidad}</div>
-                </td>
-                {celda(g.total)}
-                {celda(g.utilizado, 'text-estado-ok-text')}
-                {celda(g.por_utilizar, g.por_utilizar.cantidad ? 'font-semibold text-amber-700' : 'text-outline')}
-                <td className="py-3 pl-6">{barra(g.avance)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {sinPagar?.monto > 0 && (
-          <p className="mt-2 text-label-md text-amber-700">
-            Pendiente de pago: {pesos(sinPagar.monto)} en {sinPagar.operaciones}{' '}
-            {sinPagar.operaciones === 1 ? 'operación' : 'operaciones'}.
-          </p>
-        )}
-      </div>
-      {pendientes.length > 0 && (
-        <div className="border-t border-outline-variant/40">
-          <button
-            type="button"
-            onClick={() => setVerPendientes((v) => !v)}
-            aria-expanded={verPendientes}
-            className="flex w-full items-center justify-between px-4 py-3 text-left text-label-md uppercase tracking-wider text-primary"
-          >
-            <span>Lo que falta por utilizar · {pendientes.length}</span>
-            <span className="text-body-md normal-case text-outline">{verPendientes ? 'Ocultar' : 'Mostrar'}</span>
-          </button>
-          {verPendientes && (
-            <div className="overflow-x-auto px-4 pb-4">
-              <table className="min-w-full text-body-md">
-                <thead className="text-label-sm uppercase text-on-surface-variant">
-                  <tr>
-                    {['Fecha', 'Tipo', 'Folio', 'Cliente', 'Cantidad', 'Por utilizar', 'Situación'].map((t) => (
-                      <th key={t} className={`px-2 py-1.5 font-medium ${t === 'Por utilizar' ? 'text-right' : 'text-left'}`}>{t}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-outline-variant/30">
-                  {pendientes.map((x) => (
-                    <tr key={`${x.tipo}-${x.folio}`}>
-                      <td className="px-2 py-1.5">
-                        {x.tipo === 'Cuponera' ? 'Vence ' : 'Juega '}
-                        {corta(x.fecha)}
-                      </td>
-                      <td className="px-2 py-1.5">{x.tipo}</td>
-                      <td className="px-2 py-1.5 font-mono">{x.folio}</td>
-                      <td className="px-2 py-1.5">{x.cliente}</td>
-                      <td className="px-2 py-1.5">{x.cantidad} {x.unidad}</td>
-                      <td className="px-2 py-1.5 text-right font-mono text-amber-700">{pesos(x.monto)}</td>
-                      <td className="px-2 py-1.5 text-outline">{x.nota}</td>
+          <tbody>
+            {filas.map((f) => (
+              <Fragment key={f.concepto}>
+                <tr
+                  onClick={() => alternar(f.concepto)}
+                  className="cursor-pointer border-b border-outline-variant/30 hover:bg-surface-container-low"
+                >
+                  <td className="py-2">
+                    <span className="mr-2 inline-block w-3 text-outline">{abiertos[f.concepto] ? '▾' : '▸'}</span>
+                    {f.concepto}
+                  </td>
+                  <td className="py-2 pl-4 text-on-surface-variant">{f.unidad}</td>
+                  {num(f.vendido)}
+                  {num(f.utilizado, 'text-estado-ok-text')}
+                  {num(f.por_utilizar, falta(f.por_utilizar))}
+                </tr>
+                {abiertos[f.concepto] &&
+                  f.detalle.map((d) => (
+                    <tr key={d.nombre} className="border-b border-outline-variant/20 bg-surface-container-low/60 text-on-surface-variant">
+                      <td className="py-1.5 pl-7">{d.nombre}</td>
+                      <td className="py-1.5 pl-4 text-label-md">{d.extra}</td>
+                      {num(d.vendido)}
+                      {num(d.utilizado)}
+                      {num(d.por_utilizar, falta(d.por_utilizar))}
                     </tr>
                   ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
+              </Fragment>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="border-t-2 border-outline-variant font-semibold text-primary">
+              <td className="py-3">Total</td>
+              <td />
+              <td />
+              <td className="py-3 pl-2 text-right font-mono">{pesos(total.vendido)}</td>
+              <td />
+              <td className="py-3 pl-2 text-right font-mono">{pesos(total.utilizado)}</td>
+              <td />
+              <td className="py-3 pl-2 text-right font-mono">{pesos(total.por_utilizar)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
     </section>
   );
 }

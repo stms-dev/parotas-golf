@@ -142,27 +142,34 @@ check("Las 14 columnas del formato, en orden", cab == ["Fecha", "Cliente", "Conc
 check("Una fila por renglón + el total", ws.max_row == len(filas) + 2, f"{ws.max_row}")
 check("Trae las hojas Resumen por día y Notas", {"Resumen por día", "Notas"} <= set(wb.sheetnames))
 
-print("\n3b. Avance acumulado del Resumen ejecutivo")
+print("\n3b. Ventas y avance (acumulado, con detalle)")
 c.post("/api/cuponeras", json={
     "titular_nombre": "Cliente Pendiente", "pases_total": 4, "hoyos_18": True, "hoyos_9": False,
     "precio_total": "3000", "precio_lista": "4000", "vence_el": (D + timedelta(days=90)).isoformat(),
     "correo": None, "pagada": False}, headers=ops)
-av = c.get("/api/treasury/executive-summary", params=q, headers=adm).json()["avance"]
-cu, rs = av["cuponeras"], av["reservas"]
-check("Cuponeras: 2 cuponeras, 14 pases, 3 usados, 11 por usar", (cu["documentos"], cu["total"]["cantidad"], cu["utilizado"]["cantidad"], cu["por_utilizar"]["cantidad"]) == (2, 14, 3, 11), str(cu))
-check("Importes: $12,000 vendido = $2,700 utilizado + $9,300 por utilizar", (cu["total"]["monto"], cu["utilizado"]["monto"], cu["por_utilizar"]["monto"]) == (12000, 2700, 9300), str(cu))
-check("Reservas: utilizado + por utilizar = total", rs["utilizado"]["cantidad"] + rs["por_utilizar"]["cantidad"] == rs["total"]["cantidad"] and
-      rs["utilizado"]["monto"] + rs["por_utilizar"]["monto"] == rs["total"]["monto"], str(rs))
-check("Lo sin pagar se avisa aparte ($3,000)", av["sin_pagar"]["monto"] == 3000 and av["sin_pagar"]["operaciones"] == 1, str(av["sin_pagar"]))
-check("Las cuponeras con pases por usar salen con su vencimiento", any(x["tipo"] == "Cuponera" and x["cantidad"] > 0 and x["fecha"] for x in av["pendientes"]))
-b2 = reservar(2, modalidad="PARTIDA_ABIERTA")
 from app.core.database import SessionLocal  # noqa: E402
 from app.modules.booking.models import Reservation  # noqa: E402
+b2 = reservar(2, modalidad="PARTIDA_ABIERTA")
 with SessionLocal() as _s:
     _s.query(Reservation).filter(Reservation.id == b2["id"]).update({"status": "CONFIRMADA"})
     _s.commit()
-av2 = c.get("/api/treasury/executive-summary", params=q, headers=adm).json()["avance"]["reservas"]
-check("Una reserva futura confirmada cuenta como por jugar", av2["por_utilizar"]["cantidad"] == rs["por_utilizar"]["cantidad"] + 1, str(av2))
+av = c.get("/api/treasury/executive-summary", params=q, headers=adm).json()["avance"]
+fi = {x["concepto"]: x for x in av["filas"]}
+cu = fi["Cuponeras"]
+check("Cuponeras: 14 pases · $12,000 vendido", (cu["vendido"]["cantidad"], cu["vendido"]["monto"]) == (14, 12000), str(cu["vendido"]))
+check("Cuponeras: 3 pases usados = $2,700; faltan 11 = $9,300", (cu["utilizado"]["cantidad"], cu["utilizado"]["monto"], cu["por_utilizar"]["cantidad"], cu["por_utilizar"]["monto"]) == (3, 2700, 11, 9300))
+check("Cada cuponera sale en el detalle", {d["nombre"].split(" ·")[0] for d in cu["detalle"]} == {"CUP-0001", "CUP-0002"}, str([d["nombre"] for d in cu["detalle"]]))
+gf = fi["Green Fee"]
+check("Green Fee: la reserva futura queda por utilizar", gf["por_utilizar"]["cantidad"] == 2 and gf["por_utilizar"]["monto"] > 0, str(gf["por_utilizar"]))
+check("Green Fee no repite al jugador cubierto por cuponera (1 de la reserva con cuponera + 2 + 2)",
+      gf["vendido"]["cantidad"] == 1 + 2 + 2, str(gf["vendido"]))
+check("Replay: $1,200 todo utilizado", fi["Replay"]["vendido"]["monto"] == 1200 and fi["Replay"]["por_utilizar"]["monto"] == 0, str(fi.get("Replay")))
+tie = [x for k, x in fi.items() if k.startswith("Tienda")]
+check("Tienda: $480 todo utilizado, con su producto en el detalle", sum(x["vendido"]["monto"] for x in tie) == 480 and all(x["por_utilizar"]["monto"] == 0 for x in tie) and all(x["detalle"] for x in tie))
+check("Vendido = utilizado + por utilizar, en cada fila y en el total",
+      all(x["vendido"]["monto"] == x["utilizado"]["monto"] + x["por_utilizar"]["monto"] for x in av["filas"]) and
+      av["total"]["vendido"] == av["total"]["utilizado"] + av["total"]["por_utilizar"], str(av["total"]))
+check("Los detalles suman lo mismo que su concepto", all(sum(d["vendido"]["monto"] for d in x["detalle"]) == x["vendido"]["monto"] for x in av["filas"]))
 
 print("\n4. Permisos y fechas")
 check("Recepción no ve la facturación", c.get("/api/treasury/facturacion", params=q, headers=rec).status_code == 403)

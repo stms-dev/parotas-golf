@@ -63,95 +63,122 @@ def _vacio() -> Dict:
 
 
 def avance_acumulado(db: Session) -> dict:
-    """Lo vendido desde la apertura y cuánto de eso ya se utilizó o falta por utilizarse.
+    """Lo vendido desde la apertura, por concepto, y cuánto ya se utilizó o falta por utilizar.
 
-    - Cuponeras: las vendidas (no canceladas). Cada pase vale el precio entre los
-      pases; se utilizaron los que ya se canjearon. Un pase sin usar de una
-      cuponera vencida ya no se espera y cuenta como utilizado.
-    - Reservas: las que valen (no pendientes ni canceladas). Ya se utilizó la que
-      llegó a jugar; falta la confirmada que aún no llega. La que no se presentó
-      cuenta como utilizada por lo que pagó: el club lo conserva.
-    Aparte se avisa lo que aún no se paga.
+    Cada concepto trae su total y su detalle (cada cuponera, cada producto, cada
+    servicio). Reglas:
+
+    - Cuponeras: cada pase vale el precio entre los pases. Un pase sin usar de
+      una cuponera vencida ya no se espera y cuenta como utilizado.
+    - Green Fee, Práctica y Servicios: lo de una reserva confirmada que aún no
+      llega queda por utilizar; el resto ya se utilizó. Lo que no se presentó
+      cuenta por lo que pagó. El jugador cubierto por cuponera no se repite aquí.
+    - Replay y Tienda se entregan al cobrarse: todo está utilizado.
     """
+    from collections import OrderedDict as OD
+
+    from app.modules.billing.models import ReplayTicket
     from app.modules.booking.models import Reservation
+    from app.modules.tienda.models import TiendaProducto
+    from app.modules.treasury.facturacion import _lineas_de_reserva, _nombre_de_producto
     from app.shared.tiempo import hoy
 
     estado = lambda r: r.status.value if hasattr(r.status, "value") else str(r.status)  # noqa: E731
-    pendientes: List[dict] = []
-    sin_pagar = {"monto": ZERO, "operaciones": 0}
+    conceptos: "OD[str, dict]" = OD()
+
+    def grupo(nombre: str, unidad: str) -> dict:
+        return conceptos.setdefault(nombre, {"concepto": nombre, "unidad": unidad, "detalle": OD(),
+                                             "v": [0, ZERO], "u": [0, ZERO]})
+
+    def sumar(g: dict, item: str, cant: int, vendido: Decimal, cant_ut: int, utilizado: Decimal, extra: str = "") -> None:
+        d = g["detalle"].setdefault(item, {"nombre": item, "extra": extra, "v": [0, ZERO], "u": [0, ZERO]})
+        for x in (g, d):
+            x["v"][0] += cant
+            x["v"][1] += vendido
+            x["u"][0] += cant_ut
+            x["u"][1] += utilizado
+        if extra and not d["extra"]:
+            d["extra"] = extra
+
+    for nombre, unidad in (("Cuponeras", "pases"), ("Green Fee", "jugadores"), ("Práctica", "jugadores"),
+                           ("Servicios adicionales", "servicios"), ("Replay", "jugadores"),
+                           ("Tienda · Pro Shop", "piezas"), ("Tienda · Alimentos y bebidas", "piezas")):
+        grupo(nombre, unidad)
 
     # --- cuponeras
-    c = {"n": 0, "pases": 0, "usados": 0, "vendido": ZERO, "hecho": ZERO}
+    g = grupo("Cuponeras", "pases")
     hoy_ = hoy()
-    for cp in db.execute(select(Cuponera).where(Cuponera.cancelada.is_(False))).scalars():
+    for cp in db.execute(select(Cuponera).where(Cuponera.cancelada.is_(False)).order_by(Cuponera.created_at)).scalars():
         total = cp.pases_total or 0
         usados = min(cp.pases_usados or 0, total)
         monto = money(cp.precio_total)
         por_pase = money(monto / total) if total else ZERO
         vencida = cp.vence_el < hoy_
-        hecho = monto if vencida else money(por_pase * usados)
-        c["n"] += 1
-        c["pases"] += total
-        c["usados"] += total if vencida else usados
-        c["vendido"] += monto
-        c["hecho"] += hecho
-        pagada = cp.pago_estado == "PAGADA" and cp.pagada_en is not None
-        if not pagada:
-            sin_pagar["monto"] += monto
-            sin_pagar["operaciones"] += 1
-        restantes = total - usados
-        if restantes > 0 and not vencida:
-            pendientes.append({
-                "tipo": "Cuponera", "folio": cp.folio, "cliente": cp.titular_nombre,
-                "fecha": cp.vence_el.isoformat(), "cantidad": restantes, "unidad": "pases",
-                "monto": int(monto - hecho),
-                "nota": "Vence" + ("" if pagada else " · pago por confirmar"),
-            })
+        sumar(g, f"{cp.folio} · {cp.titular_nombre}", total, monto,
+              total if vencida else usados, monto if vencida else money(por_pase * usados),
+              f"Vence {cp.vence_el.strftime('%d/%m/%Y')}" + ("" if cp.pago_estado == "PAGADA" else " · pago pendiente"))
 
-    # --- reservas
-    r = {"n": 0, "hechas": 0, "vendido": ZERO, "hecho": ZERO}
+    # --- reservas: green fee, práctica y servicios
     for rv in db.execute(select(Reservation)).scalars():
         est = estado(rv)
         if est in ("PENDIENTE", "CANCELADA"):
             continue
-        pagado = sum(
-            (money((p.amount_mxn or ZERO) - (p.change_mxn or ZERO))
-             for p in rv.payments if not p.is_voided and p.replay_id is None), ZERO)
-        debido = money(rv.total or 0)
-        vendido = pagado if est == "NO_SHOW" else debido
-        r["n"] += 1
-        r["vendido"] += vendido
-        if est == "CONFIRMADA":
-            pendientes.append({
-                "tipo": "Reserva", "folio": rv.folio, "cliente": rv.holder_name,
-                "fecha": rv.tee_slot.slot_date.isoformat(), "cantidad": rv.player_count,
-                "unidad": "jugadores", "monto": int(vendido),
-                "nota": "Pagada" if pagado >= vendido else "Con saldo por cobrar",
-            })
+        lineas = _lineas_de_reserva(rv)
+        if any(getattr(pl, "cuponera_uso_id", None) for pl in rv.players):
+            # Lo de los jugadores cubiertos con cuponera ya está en Cuponeras, no se repite aquí.
+            lineas = [ln for ln in lineas if ln["concepto"] != "Otros"]
+        suma = sum((ln["total"] for ln in lineas), ZERO)
+        if est == "NO_SHOW":
+            pagado = sum((money((p.amount_mxn or ZERO) - (p.change_mxn or ZERO))
+                          for p in rv.payments if not p.is_voided and p.replay_id is None), ZERO)
+            factor = (pagado / suma) if suma else ZERO
         else:
-            r["hechas"] += 1
-            r["hecho"] += vendido
-        if vendido > pagado:
-            sin_pagar["monto"] += vendido - pagado
-            sin_pagar["operaciones"] += 1
+            factor = Decimal("1")
+        hecho = est != "CONFIRMADA"
+        for ln in lineas:
+            nombre = {"Green Fee": "Green Fee", "Práctica": "Práctica",
+                      "Servicio adicional": "Servicios adicionales"}.get(ln["concepto"], "Green Fee")
+            monto = money(ln["total"] * factor)
+            cant = int(ln["cantidad"] or 0)
+            gr = grupo(nombre, "servicios" if nombre.startswith("Servicios") else "jugadores")
+            sumar(gr, ln["producto"], cant, monto, cant if hecho else 0, monto if hecho else ZERO)
 
-    def grupo(cantidad, utilizada, vendido, hecho):
+    # --- replay
+    g = grupo("Replay", "jugadores")
+    for rp in db.execute(select(ReplayTicket)).scalars():
+        sumar(g, "Replay", rp.players_count or 0, money(rp.total), rp.players_count or 0, money(rp.total))
+
+    # --- tienda
+    ventas = db.execute(select(TiendaVenta).where(TiendaVenta.estado == "PAGADA")).scalars().all()
+    ids = {l.producto_id for v in ventas for l in v.lineas}
+    productos = {}
+    if ids:
+        productos = {p.id: p for p in db.execute(select(TiendaProducto).where(TiendaProducto.id.in_(ids))).scalars()}
+    for v in ventas:
+        bruto = sum((l.total for l in v.lineas), ZERO)
+        factor = (v.total / bruto) if bruto else Decimal("1")
+        for l in v.lineas:
+            gr = grupo("Tienda · Alimentos y bebidas" if es_comida(l.categoria, l.descripcion) else "Tienda · Pro Shop", "piezas")
+            monto = money(l.total * factor)
+            sumar(gr, _nombre_de_producto(l, productos.get(l.producto_id)), l.cantidad, monto, l.cantidad, monto)
+
+    def salida(x: dict) -> dict:
         return {
-            "total": {"cantidad": cantidad, "monto": int(vendido)},
-            "utilizado": {"cantidad": utilizada, "monto": int(hecho)},
-            "por_utilizar": {"cantidad": cantidad - utilizada, "monto": int(vendido - hecho)},
-            "avance": round(float(hecho / vendido * 100), 1) if vendido else 0.0,
+            "vendido": {"cantidad": x["v"][0], "monto": int(x["v"][1])},
+            "utilizado": {"cantidad": x["u"][0], "monto": int(x["u"][1])},
+            "por_utilizar": {"cantidad": x["v"][0] - x["u"][0], "monto": int(x["v"][1] - x["u"][1])},
         }
 
-    pendientes.sort(key=lambda x: x["fecha"])
-    return {
-        "cuponeras": {**grupo(c["pases"], c["usados"], c["vendido"], c["hecho"]),
-                      "unidad": "pases", "documentos": c["n"], "documento": "cuponeras"},
-        "reservas": {**grupo(r["n"], r["hechas"], r["vendido"], r["hecho"]),
-                     "unidad": "reservas", "documentos": r["n"], "documento": "reservas"},
-        "sin_pagar": {"monto": int(sin_pagar["monto"]), "operaciones": sin_pagar["operaciones"]},
-        "pendientes": pendientes[:200],
-    }
+    filas = []
+    for x in conceptos.values():
+        if x["v"][0] == 0 and x["v"][1] == 0:
+            continue
+        detalle = [{"nombre": d["nombre"], "extra": d["extra"], **salida(d)}
+                   for d in sorted(x["detalle"].values(), key=lambda d: -d["v"][1])]
+        filas.append({"concepto": x["concepto"], "unidad": x["unidad"], **salida(x), "detalle": detalle})
+    vend = sum(f["vendido"]["monto"] for f in filas)
+    util = sum(f["utilizado"]["monto"] for f in filas)
+    return {"filas": filas, "total": {"vendido": vend, "utilizado": util, "por_utilizar": vend - util}}
 
 
 def resumen(db: Session, inicio: date, fin: date) -> dict:
