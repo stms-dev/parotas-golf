@@ -128,7 +128,7 @@ function Grafica({ dias, conceptos }) {
 function TablaCobranza({ datos }) {
   const [verPendientes, setVerPendientes] = useState(false);
   if (!datos) return null;
-  const { filas, total, pendientes } = datos;
+  const { filas, total, pendientes, sin_pagar: sinPagar } = datos;
   const barra = (avance) => (
     <div className="flex items-center gap-2">
       <div className="h-1.5 w-20 overflow-hidden rounded-full bg-outline-variant/40">
@@ -140,9 +140,10 @@ function TablaCobranza({ datos }) {
   return (
     <section className="rounded border border-outline-variant/50 bg-surface-container-lowest">
       <div className="px-4 pb-1 pt-4">
-        <h2 className="text-title-md text-primary">Ventas y cobranza</h2>
+        <h2 className="text-title-md text-primary">Ventas y avance</h2>
         <p className="text-body-md text-outline">
-          Reservas por fecha de juego; cuponeras por fecha de venta. Lo cobrado ya está en caja o banco.
+          Lo vendido y cuánto de eso ya se utilizó. Reservas por fecha de juego; cuponeras por fecha de venta, a razón de
+          un valor por pase.
         </p>
       </div>
       <div className="overflow-x-auto px-4 pb-3">
@@ -151,8 +152,8 @@ function TablaCobranza({ datos }) {
             <tr className="border-b border-outline-variant/50">
               <th className="py-2 text-left font-medium">Concepto</th>
               <th className="py-2 text-right font-medium">Vendido</th>
-              <th className="py-2 text-right font-medium">Cobrado</th>
-              <th className="py-2 text-right font-medium">Por cobrar</th>
+              <th className="py-2 text-right font-medium">Utilizado</th>
+              <th className="py-2 text-right font-medium">Por utilizar</th>
               <th className="py-2 pl-6 text-left font-medium">Avance</th>
             </tr>
           </thead>
@@ -161,14 +162,16 @@ function TablaCobranza({ datos }) {
               <tr key={f.concepto}>
                 <td className="py-2.5">
                   {f.concepto}
-                  {f.pendientes > 0 && (
-                    <span className="ml-2 text-label-sm text-amber-700">{f.pendientes} por cobrar</span>
+                  {f.cantidad > 0 && (
+                    <span className="ml-2 text-label-sm text-outline">
+                      {entero(f.cantidad_utilizada)} de {entero(f.cantidad)} {f.unidad}
+                    </span>
                   )}
                 </td>
                 <td className="py-2.5 text-right font-mono">{pesos(f.vendido)}</td>
-                <td className="py-2.5 text-right font-mono text-estado-ok-text">{pesos(f.cobrado)}</td>
-                <td className={`py-2.5 text-right font-mono ${f.por_cobrar ? 'font-semibold text-amber-700' : 'text-outline'}`}>
-                  {f.por_cobrar ? pesos(f.por_cobrar) : '—'}
+                <td className="py-2.5 text-right font-mono text-estado-ok-text">{pesos(f.utilizado)}</td>
+                <td className={`py-2.5 text-right font-mono ${f.por_utilizar ? 'font-semibold text-amber-700' : 'text-outline'}`}>
+                  {f.por_utilizar ? pesos(f.por_utilizar) : '—'}
                 </td>
                 <td className="py-2.5 pl-6">{barra(f.avance)}</td>
               </tr>
@@ -178,12 +181,18 @@ function TablaCobranza({ datos }) {
             <tr className="border-t-2 border-outline-variant font-semibold text-primary">
               <td className="py-3">Total</td>
               <td className="py-3 text-right font-mono">{pesos(total.vendido)}</td>
-              <td className="py-3 text-right font-mono">{pesos(total.cobrado)}</td>
-              <td className="py-3 text-right font-mono">{total.por_cobrar ? pesos(total.por_cobrar) : '—'}</td>
+              <td className="py-3 text-right font-mono">{pesos(total.utilizado)}</td>
+              <td className="py-3 text-right font-mono">{total.por_utilizar ? pesos(total.por_utilizar) : '—'}</td>
               <td className="py-3 pl-6">{barra(total.avance)}</td>
             </tr>
           </tfoot>
         </table>
+        {sinPagar?.monto > 0 && (
+          <p className="mt-2 text-label-md text-amber-700">
+            Pendiente de pago: {pesos(sinPagar.monto)} en {sinPagar.operaciones}{' '}
+            {sinPagar.operaciones === 1 ? 'operación' : 'operaciones'}.
+          </p>
+        )}
       </div>
       {pendientes.length > 0 && (
         <div className="border-t border-outline-variant/40">
@@ -193,7 +202,7 @@ function TablaCobranza({ datos }) {
             aria-expanded={verPendientes}
             className="flex w-full items-center justify-between px-4 py-3 text-left text-label-md uppercase tracking-wider text-primary"
           >
-            <span>Detalle de lo que falta por cobrar · {pendientes.length}</span>
+            <span>Lo que falta por utilizar · {pendientes.length}</span>
             <span className="text-body-md normal-case text-outline">{verPendientes ? 'Ocultar' : 'Mostrar'}</span>
           </button>
           {verPendientes && (
@@ -201,19 +210,23 @@ function TablaCobranza({ datos }) {
               <table className="min-w-full text-body-md">
                 <thead className="text-label-sm uppercase text-on-surface-variant">
                   <tr>
-                    {['Fecha', 'Tipo', 'Folio', 'Cliente', 'Por cobrar', 'Situación'].map((t) => (
-                      <th key={t} className={`px-2 py-1.5 font-medium ${t === 'Por cobrar' ? 'text-right' : 'text-left'}`}>{t}</th>
+                    {['Fecha', 'Tipo', 'Folio', 'Cliente', 'Cantidad', 'Por utilizar', 'Situación'].map((t) => (
+                      <th key={t} className={`px-2 py-1.5 font-medium ${t === 'Por utilizar' ? 'text-right' : 'text-left'}`}>{t}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-outline-variant/30">
                   {pendientes.map((x) => (
                     <tr key={`${x.tipo}-${x.folio}`}>
-                      <td className="px-2 py-1.5">{corta(x.fecha)}</td>
+                      <td className="px-2 py-1.5">
+                        {x.tipo === 'Cuponera' ? 'Vence ' : 'Juega '}
+                        {corta(x.fecha)}
+                      </td>
                       <td className="px-2 py-1.5">{x.tipo}</td>
                       <td className="px-2 py-1.5 font-mono">{x.folio}</td>
                       <td className="px-2 py-1.5">{x.cliente}</td>
-                      <td className="px-2 py-1.5 text-right font-mono text-amber-700">{pesos(x.pendiente)}</td>
+                      <td className="px-2 py-1.5">{x.cantidad} {x.unidad}</td>
+                      <td className="px-2 py-1.5 text-right font-mono text-amber-700">{pesos(x.monto)}</td>
                       <td className="px-2 py-1.5 text-outline">{x.nota}</td>
                     </tr>
                   ))}

@@ -142,20 +142,22 @@ check("Las 14 columnas del formato, en orden", cab == ["Fecha", "Cliente", "Conc
 check("Una fila por renglón + el total", ws.max_row == len(filas) + 2, f"{ws.max_row}")
 check("Trae las hojas Resumen por día y Notas", {"Resumen por día", "Notas"} <= set(wb.sheetnames))
 
-print("\n3b. Ventas y cobranza del Resumen ejecutivo")
+print("\n3b. Ventas y avance del Resumen ejecutivo (utilizado / por utilizar)")
 c.post("/api/cuponeras", json={
     "titular_nombre": "Cliente Pendiente", "pases_total": 4, "hoyos_18": True, "hoyos_9": False,
     "precio_total": "3000", "precio_lista": "4000", "vence_el": (D + timedelta(days=90)).isoformat(),
     "correo": None, "pagada": False}, headers=ops)
 cb = c.get("/api/treasury/executive-summary", params={"start": D.isoformat(), "end": (D + timedelta(days=3)).isoformat()}, headers=adm).json()["cobranza"]
 fi = {x["concepto"]: x for x in cb["filas"]}
-check("Cuponeras: vendido 12,000 · cobrado 9,000 · falta 3,000",
-      (fi["Cuponeras"]["vendido"], fi["Cuponeras"]["cobrado"], fi["Cuponeras"]["por_cobrar"]) == (12000, 9000, 3000), str(fi["Cuponeras"]))
-check("Tienda no deja saldo", fi["Tienda"]["por_cobrar"] == 0 and fi["Tienda"]["vendido"] == 480)
-check("Reservas: lo cobrado no pasa de lo vendido", fi["Reservas de golf"]["cobrado"] <= fi["Reservas de golf"]["vendido"], str(fi["Reservas de golf"]))
+cu = fi["Cuponeras"]
+check("Cuponeras: 14 pases vendidos, 3 usados (de la reserva con cuponera)", (cu["cantidad"], cu["cantidad_utilizada"]) == (14, 3), str(cu))
+check("Cuponera de $9,000 / 10 pases: 3 pases = $2,700 utilizados", cu["vendido"] == 12000 and cu["utilizado"] == 2700 and cu["por_utilizar"] == 9300, str(cu))
+check("Tienda no deja nada por utilizar", fi["Tienda"]["por_utilizar"] == 0 and fi["Tienda"]["vendido"] == 480)
+check("Reservas: lo que ya jugó + lo que falta = lo vendido", fi["Reservas de golf"]["utilizado"] + fi["Reservas de golf"]["por_utilizar"] == fi["Reservas de golf"]["vendido"], str(fi["Reservas de golf"]))
 check("El total suma las filas", cb["total"]["vendido"] == sum(x["vendido"] for x in cb["filas"]) and
-      cb["total"]["vendido"] == cb["total"]["cobrado"] + cb["total"]["por_cobrar"], str(cb["total"]))
-check("La cuponera pendiente sale en la lista con su fecha", any(x["folio"].startswith("CUP") and x["pendiente"] == 3000 and x["fecha"] for x in cb["pendientes"]))
+      cb["total"]["vendido"] == cb["total"]["utilizado"] + cb["total"]["por_utilizar"], str(cb["total"]))
+check("Lo sin pagar se avisa aparte ($3,000 de la cuponera pendiente)", cb["sin_pagar"]["monto"] == 3000 and cb["sin_pagar"]["operaciones"] == 1, str(cb["sin_pagar"]))
+check("Las cuponeras con pases por usar salen con su vencimiento", any(x["tipo"] == "Cuponera" and x["cantidad"] > 0 and x["fecha"] for x in cb["pendientes"]))
 
 print("\n4. Permisos y fechas")
 check("Recepción no ve la facturación", c.get("/api/treasury/facturacion", params=q, headers=rec).status_code == 403)

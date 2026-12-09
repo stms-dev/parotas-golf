@@ -63,18 +63,25 @@ def _vacio() -> Dict:
 
 
 def cobranza_del_periodo(db: Session, inicio: date, fin: date) -> dict:
-    """Ventas y cobranza del periodo: lo vendido, lo cobrado y lo que falta por cobrar.
+    """Lo vendido en el periodo y cuánto de eso ya se utilizó o está por utilizarse.
 
-    - Reservas: las que se juegan en el periodo (por la fecha de la salida).
-      Lo que falta es lo que la reserva debe y aún no tiene pago; la que no se
-      presentó cuenta solo lo cobrado, no se espera nada más de ella.
-    - Cuponeras: las vendidas en el periodo; falta la que aún no confirma su pago.
-    - Tienda y replay se cobran en el momento: no dejan saldo.
+    - Reservas: las que se juegan en el periodo (fecha de la salida). Ya se
+      utilizó la que llegó a jugar; falta la confirmada que aún no llega. La que
+      no se presentó cuenta como utilizada por lo que pagó: el club lo conserva.
+    - Cuponeras: las vendidas en el periodo. Cada pase vale el precio entre los
+      pases; se utilizaron los que ya se canjearon. Un pase sin usar de una
+      cuponera vencida ya no se espera y cuenta como utilizado.
+    - Tienda y replay se entregan al cobrarse: no dejan nada por utilizar.
+    Aparte se avisa lo que aún no se paga, para no perderlo de vista.
     """
     from app.modules.booking.models import Reservation, TeeSlot
+    from app.shared.tiempo import hoy
 
-    NO_CUENTAN = ("PENDIENTE", "CANCELADA")
     estado = lambda r: r.status.value if hasattr(r.status, "value") else str(r.status)  # noqa: E731
+    por_llegar = ("CONFIRMADA",)
+    sin_valor = ("PENDIENTE", "CANCELADA")
+    pendientes: List[dict] = []
+    sin_pagar = {"monto": ZERO, "operaciones": 0}
 
     # --- reservas
     reservas = db.execute(
@@ -82,15 +89,13 @@ def cobranza_del_periodo(db: Session, inicio: date, fin: date) -> dict:
             TeeSlot.slot_date >= inicio, TeeSlot.slot_date <= fin
         )
     ).scalars().all()
-    r_vendido = r_cobrado = r_falta = ZERO
-    r_n = r_n_falta = 0
-    pendientes = []
+    r = {"n": 0, "n_hechas": 0, "vendido": ZERO, "hecho": ZERO}
     replay = ZERO
-    for r in reservas:
-        if estado(r) in NO_CUENTAN:
+    for rv in reservas:
+        if estado(rv) in sin_valor:
             continue
         pagado = ZERO
-        for p in r.payments:
+        for p in rv.payments:
             if p.is_voided:
                 continue
             neto = money((p.amount_mxn or ZERO) - (p.change_mxn or ZERO))
@@ -98,20 +103,23 @@ def cobranza_del_periodo(db: Session, inicio: date, fin: date) -> dict:
                 replay += neto
             else:
                 pagado += neto
-        debido = money(r.total or 0)
-        vendido = pagado if estado(r) == "NO_SHOW" else debido
-        falta = max(vendido - pagado, ZERO)
-        r_n += 1
-        r_vendido += vendido
-        r_cobrado += min(pagado, vendido)
-        if falta > 0:
-            r_falta += falta
-            r_n_falta += 1
+        debido = money(rv.total or 0)
+        vendido = pagado if estado(rv) == "NO_SHOW" else debido
+        r["n"] += 1
+        r["vendido"] += vendido
+        if estado(rv) in por_llegar:
             pendientes.append({
-                "tipo": "Reserva", "folio": r.folio, "cliente": r.holder_name,
-                "fecha": r.tee_slot.slot_date.isoformat(), "pendiente": int(falta),
-                "nota": "Se cobra al llegar" if estado(r) in ("CONFIRMADA", "CHECK_IN") else "Con saldo",
+                "tipo": "Reserva", "folio": rv.folio, "cliente": rv.holder_name,
+                "fecha": rv.tee_slot.slot_date.isoformat(), "cantidad": rv.players_count,
+                "unidad": "jugadores", "monto": int(vendido),
+                "nota": "Pagada" if pagado >= vendido else "Con saldo por cobrar",
             })
+        else:
+            r["n_hechas"] += 1
+            r["hecho"] += vendido
+        if vendido > pagado:
+            sin_pagar["monto"] += vendido - pagado
+            sin_pagar["operaciones"] += 1
 
     # --- cuponeras
     cups = db.execute(
@@ -119,24 +127,33 @@ def cobranza_del_periodo(db: Session, inicio: date, fin: date) -> dict:
             inicio - timedelta(days=1), datetime.min.time()), Cuponera.created_at < datetime.combine(
             fin + timedelta(days=2), datetime.min.time()))
     ).scalars().all()
-    c_vendido = c_cobrado = c_falta = ZERO
-    c_n = c_n_falta = 0
-    for c in cups:
-        vendida = _fecha_local(c.created_at)
+    c = {"pases": 0, "usados": 0, "vendido": ZERO, "hecho": ZERO}
+    hoy_ = hoy()
+    for cp in cups:
+        vendida = _fecha_local(cp.created_at)
         if not (inicio <= vendida <= fin):
             continue
-        monto = money(c.precio_total)
-        c_n += 1
-        c_vendido += monto
-        if c.pago_estado == "PAGADA" and c.pagada_en is not None:
-            c_cobrado += monto
-        else:
-            c_falta += monto
-            c_n_falta += 1
+        total = cp.pases_total or 0
+        usados = min(cp.pases_usados or 0, total)
+        monto = money(cp.precio_total)
+        por_pase = money(monto / total) if total else ZERO
+        vencida = cp.vence_el < hoy_
+        restantes = total - usados
+        hecho = monto if vencida else money(por_pase * usados)
+        c["pases"] += total
+        c["usados"] += total if vencida else usados
+        c["vendido"] += monto
+        c["hecho"] += hecho
+        pagada = cp.pago_estado == "PAGADA" and cp.pagada_en is not None
+        if not pagada:
+            sin_pagar["monto"] += monto
+            sin_pagar["operaciones"] += 1
+        if restantes > 0 and not vencida:
             pendientes.append({
-                "tipo": "Cuponera", "folio": c.folio, "cliente": c.titular_nombre,
-                "fecha": vendida.isoformat(), "pendiente": int(monto),
-                "nota": "Pago por confirmar" + (f" · {c.pago_referencia}" if c.pago_referencia else ""),
+                "tipo": "Cuponera", "folio": cp.folio, "cliente": cp.titular_nombre,
+                "fecha": cp.vence_el.isoformat(), "cantidad": restantes, "unidad": "pases",
+                "monto": int(monto - hecho),
+                "nota": "Vence" + ("" if pagada else " · pago por confirmar"),
             })
 
     # --- tienda
@@ -147,28 +164,29 @@ def cobranza_del_periodo(db: Session, inicio: date, fin: date) -> dict:
     ).scalars().all()
     t_total = sum((money(v.total or 0) for v in ventas), ZERO)
 
-    def fila(nombre, n, vendido, cobrado, falta, n_falta=0):
+    def fila(nombre, unidad, n, n_hechas, vendido, hecho):
+        faltante = vendido - hecho
         return {
-            "concepto": nombre, "operaciones": n, "vendido": int(vendido), "cobrado": int(cobrado),
-            "por_cobrar": int(falta), "pendientes": n_falta,
-            "avance": round(float(cobrado / vendido * 100), 1) if vendido else 100.0,
+            "concepto": nombre, "unidad": unidad, "cantidad": n, "cantidad_utilizada": n_hechas,
+            "vendido": int(vendido), "utilizado": int(hecho), "por_utilizar": int(faltante),
+            "avance": round(float(hecho / vendido * 100), 1) if vendido else 100.0,
         }
 
     filas = [
-        fila("Reservas de golf", r_n, r_vendido, r_cobrado, r_falta, r_n_falta),
-        fila("Cuponeras", c_n, c_vendido, c_cobrado, c_falta, c_n_falta),
-        fila("Tienda", len(ventas), t_total, t_total, ZERO),
+        fila("Reservas de golf", "reservas", r["n"], r["n_hechas"], r["vendido"], r["hecho"]),
+        fila("Cuponeras", "pases", c["pases"], c["usados"], c["vendido"], c["hecho"]),
+        fila("Tienda", "ventas", len(ventas), len(ventas), t_total, t_total),
     ]
     if replay:
-        filas.insert(1, fila("Replay", 0, replay, replay, ZERO))
+        filas.insert(1, fila("Replay", "cobros", 0, 0, replay, replay))
     vendido = sum(f["vendido"] for f in filas)
-    cobrado = sum(f["cobrado"] for f in filas)
-    por_cobrar = sum(f["por_cobrar"] for f in filas)
+    utilizado = sum(f["utilizado"] for f in filas)
     pendientes.sort(key=lambda x: x["fecha"])
     return {
         "filas": filas,
-        "total": {"vendido": vendido, "cobrado": cobrado, "por_cobrar": por_cobrar,
-                  "avance": round(cobrado / vendido * 100, 1) if vendido else 100.0},
+        "total": {"vendido": vendido, "utilizado": utilizado, "por_utilizar": vendido - utilizado,
+                  "avance": round(utilizado / vendido * 100, 1) if vendido else 100.0},
+        "sin_pagar": {"monto": int(sin_pagar["monto"]), "operaciones": sin_pagar["operaciones"]},
         "pendientes": pendientes[:100],
     }
 
