@@ -3,7 +3,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { bookingApi, correosApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import { Alert, Badge, Button, Card, Modal, Spinner, Stat, Table, Textarea } from '../components/ui';
+import { Alert, Badge, Button, Card, Modal, Select, Spinner, Stat, Table, Textarea } from '../components/ui';
 import Icono from '../components/Icono';
 import { error as avisoError, exito, pedirCorreo } from '../utils/avisos';
 import {
@@ -11,7 +11,7 @@ import {
 
 export default function ReservationDetailPage() {
   const { id } = useParams();
-  const { can, isHotel } = useAuth();
+  const { can, isHotel, isAdmin } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -31,6 +31,15 @@ export default function ReservationDetailPage() {
   const [diaReposicion, setDiaReposicion] = useState('');
   const [salidasReposicion, setSalidasReposicion] = useState([]);
   const [salidaElegida, setSalidaElegida] = useState(null);
+  /** Reagendar una reserva pagada: mismo folio, otro día u hora. */
+  const [reagendarOpen, setReagendarOpen] = useState(false);
+  const [diaNuevo, setDiaNuevo] = useState('');
+  const [salidasNuevas, setSalidasNuevas] = useState([]);
+  const [salidaNueva, setSalidaNueva] = useState(null);
+  /** Corregir el estado a mano. */
+  const [estadoOpen, setEstadoOpen] = useState(false);
+  const [estadoNuevo, setEstadoNuevo] = useState('');
+  const [notaEstado, setNotaEstado] = useState('');
 
   function cargarCorreos() {
     correosApi.deLaReserva(id).then(setCorreos).catch(() => setCorreos([]));
@@ -108,6 +117,48 @@ export default function ReservationDetailPage() {
     }
   }
 
+  async function abrirReagendar() {
+    const dia = fechaLocal(new Date(Date.now() + 2 * 86400000));
+    setDiaNuevo(dia);
+    setReagendarOpen(true);
+    await cargarSalidasNuevas(dia);
+  }
+
+  async function cargarSalidasNuevas(dia) {
+    setSalidaNueva(null);
+    try {
+      const data = await bookingApi.availability({ slot_date: dia });
+      setSalidasNuevas(
+        data.slots.filter((x) => x.available > 0 && !x.expirada && x.status !== 'BLOQUEADO'),
+      );
+    } catch (err) {
+      setSalidasNuevas([]);
+      await avisoError('No se pudieron leer los horarios', err.message);
+    }
+  }
+
+  async function reagendarReserva() {
+    if (!salidaNueva) {
+      await avisoError('Elija el horario', 'Falta escoger la salida nueva.');
+      return;
+    }
+    setReagendarOpen(false);
+    await accion(
+      () => bookingApi.cambiarFecha(id, { tee_slot_id: salidaNueva }),
+      'Reserva reagendada. Sigue pagada y con el mismo folio.',
+    );
+  }
+
+  async function cambiarEstado() {
+    setEstadoOpen(false);
+    await accion(
+      () => bookingApi.cambiarEstado(id, { estado: estadoNuevo, nota: notaEstado.trim() }),
+      'Estado actualizado',
+    );
+    setEstadoNuevo('');
+    setNotaEstado('');
+  }
+
   async function reponer() {
     if (!salidaElegida) {
       await avisoError('Elija el horario', 'La ronda de cortesía necesita una salida.');
@@ -156,6 +207,32 @@ export default function ReservationDetailPage() {
       setEnviando(false);
     }
   }
+
+  // ¿Se puede reagendar? Solo pagada, sin llegar, con más de 24 h y una vez.
+  const saleEn = new Date(`${String(reservation.slot_date).slice(0, 10)}T${reservation.slot_time}`);
+  const puedeReagendar =
+    ['PENDIENTE', 'CONFIRMADA'].includes(reservation.status) &&
+    can('reservation:reschedule') &&
+    Number(reservation.total) > 0 &&
+    Number(reservation.balance) <= 0 &&
+    !reservation.reagendada_veces &&
+    saleEn.getTime() - Date.now() >= 24 * 3600 * 1000;
+  // ¿Se puede corregir el estado? El mismo día el mostrador; otro día, el admin.
+  const esDeHoy = String(reservation.slot_date).slice(0, 10) === fechaLocal(new Date());
+  const esDeDiaPasado = String(reservation.slot_date).slice(0, 10) < fechaLocal(new Date());
+  const soloConsulta =
+    reservation.status === 'NO_SHOW' && esDeDiaPasado && Number(reservation.balance) > 0;
+  const puedeCambiarEstado =
+    ['PENDIENTE', 'CONFIRMADA', 'NO_SHOW'].includes(reservation.status) &&
+    can('checkin:perform') &&
+    (esDeHoy || isAdmin) &&
+    !soloConsulta;
+  const OPCIONES_ESTADO = [
+    ['CONFIRMADA', 'Confirmada'],
+    ['COMPLETADA', 'Completada'],
+    ['CANCELADA', 'Cancelada'],
+    ['NO_SHOW', 'No se presentó'],
+  ].filter(([clave]) => clave !== reservation.status);
 
   const lineaAcompanante = reservation.services.find((s) => s.service_code === 'ACOMPANANTE');
   const totalAcompanantes = Number(lineaAcompanante?.total || 0);
@@ -268,14 +345,28 @@ export default function ReservationDetailPage() {
               Cancelar reserva
             </Button>
           )}
+          {puedeReagendar && (
+            <Button variant="secondary" onClick={abrirReagendar}>
+              Reagendar
+            </Button>
+          )}
+          {puedeCambiarEstado && (
+            <Button variant="secondary" onClick={() => setEstadoOpen(true)}>
+              Cambiar estado
+            </Button>
+          )}
           {/* El pase ya salió solo al crear la reserva. Esto es para cuando
               hace falta repetirlo: el huésped lo borró, el concierge escribió
               mal el correo, o se lo quieren mandar a alguien más. */}
           <Button variant="secondary" onClick={reenviarPase} disabled={enviando}>
             {enviando ? 'Enviando…' : 'Volver a mandar el pase'}
           </Button>
-          {['COMPLETADA', 'CANCELADA', 'NO_SHOW'].includes(reservation.status) && (
-            <p className="text-body-lg text-outline">Esta reserva ya no admite cambios.</p>
+          {['COMPLETADA', 'CANCELADA', 'NO_SHOW'].includes(reservation.status) && !puedeCambiarEstado && (
+            <p className="text-body-lg text-outline">
+              {soloConsulta
+                ? 'No se presentó y no está pagada: queda solo de consulta.'
+                : 'Esta reserva ya no admite cambios.'}
+            </p>
           )}
         </div>
       </Card>
@@ -597,6 +688,91 @@ export default function ReservationDetailPage() {
             ))}
           </div>
         )}
+      </Modal>
+
+      <Modal
+        open={reagendarOpen}
+        title="Reagendar la reserva"
+        onClose={() => setReagendarOpen(false)}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setReagendarOpen(false)}>
+              Cerrar
+            </Button>
+            <Button onClick={reagendarReserva}>Reagendar</Button>
+          </>
+        }
+      >
+        <p className="mb-3 text-body-lg text-outline">
+          Sigue siendo la misma reserva y el mismo pago. Solo se puede una vez, con más de 24 horas
+          de aviso y en un día con la misma tarifa.
+        </p>
+        <label className="mb-3 block">
+          <span className="mb-1 block text-body-md uppercase tracking-wide text-outline">Día nuevo</span>
+          <input
+            type="date"
+            value={diaNuevo}
+            min={fechaLocal(new Date())}
+            onChange={(e) => {
+              setDiaNuevo(e.target.value);
+              cargarSalidasNuevas(e.target.value);
+            }}
+            className="rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-body-lg"
+          />
+        </label>
+        {salidasNuevas.length === 0 ? (
+          <p className="text-body-lg text-outline">Ese día no tiene salidas libres. Pruebe con otro.</p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {salidasNuevas.map((x) => (
+              <button
+                key={x.id}
+                type="button"
+                onClick={() => setSalidaNueva(x.id)}
+                className={`rounded border px-3 py-2 font-mono text-body-lg transition ${
+                  salidaNueva === x.id
+                    ? 'border-primary-container bg-primary-container text-on-primary'
+                    : 'border-outline-variant bg-surface-container-low text-on-surface hover:bg-surface-container'
+                }`}
+              >
+                {hora(x.slot_time)}
+                <span className="ml-2 text-label-sm opacity-75">{x.available} libres</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={estadoOpen}
+        title="Cambiar el estado"
+        onClose={() => setEstadoOpen(false)}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setEstadoOpen(false)}>
+              Cerrar
+            </Button>
+            <Button disabled={!estadoNuevo || notaEstado.trim().length < 3} onClick={cambiarEstado}>
+              Guardar cambio
+            </Button>
+          </>
+        }
+      >
+        <p className="mb-3 text-body-lg text-outline">
+          Úselo cuando el estado quedó mal, por ejemplo si sí se presentaron y nadie lo marcó. El
+          cambio queda en la bitácora con su nombre. Los pagos no se tocan.
+        </p>
+        <Select value={estadoNuevo} onChange={(e) => setEstadoNuevo(e.target.value)} className="mb-3 w-full">
+          <option value="">Elija el estado…</option>
+          {OPCIONES_ESTADO.map(([clave, texto]) => (
+            <option key={clave} value={clave}>{texto}</option>
+          ))}
+        </Select>
+        <Textarea
+          value={notaEstado}
+          onChange={(e) => setNotaEstado(e.target.value)}
+          placeholder="Nota: por qué se cambia (ej. confirmado con el personal que sí jugaron)"
+        />
       </Modal>
 
       <Modal

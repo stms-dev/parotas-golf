@@ -195,6 +195,8 @@ class Reservation(Base):
     interrupted_at_hole: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     interrupted_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     interrupted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    # Cuántas veces se le cambió el día a esta misma reserva. Solo se permite una.
+    reagendada_veces: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     # Si esta reserva es la ronda de cortesía, apunta a la que se interrumpió.
     rescheduled_from_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("reservations.id", ondelete="RESTRICT"), nullable=True, index=True

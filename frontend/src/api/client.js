@@ -275,6 +275,8 @@ export const bookingApi = {
   interrumpir: (id, body) => api.post(`/booking/reservations/${id}/interrumpir`, body),
   /** Le repone la ronda al huésped, sin volver a cobrarle. Devuelve la nueva. */
   reagendar: (id, body) => api.post(`/booking/reservations/${id}/reagendar`, body),
+  cambiarFecha: (id, body) => api.post(`/booking/reservations/${id}/cambiar-fecha`, body),
+  cambiarEstado: (id, body) => api.post(`/booking/reservations/${id}/cambiar-estado`, body),
 
   // --- control de partidas abiertas (solo operaciones) ---
   /** Las partidas abiertas del día, con quién se juntó en cada una. */

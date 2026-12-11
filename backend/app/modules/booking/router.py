@@ -24,6 +24,8 @@ from app.modules.booking.schemas import (
     ReservationCancel,
     ReservationCreate,
     ReservationInterrupt,
+    ReservationCambioDeEstado,
+    ReservationCambioDeFecha,
     ReservationReschedule,
     ReservationListItem,
     ReservationOut,
@@ -590,6 +592,36 @@ def reagendar(
         ReservationService_(db).reagendar_por_cortesia(
             reservation_id, tee_slot_id=payload.tee_slot_id, actor=actor,
             quien_reserva=payload.booked_by_name,
+        )
+    )
+
+
+@router.post("/reservations/{reservation_id}/cambiar-fecha", response_model=ReservationOut)
+def cambiar_fecha(
+    reservation_id: int,
+    payload: ReservationCambioDeFecha,
+    db: Session = Depends(get_db),
+    actor: User = Depends(RequirePermission(Permission.RESERVATION_RESCHEDULE)),
+):
+    """Pasa una reserva pagada a otro día u hora (misma tarifa, una sola vez)."""
+    return _reservation_out(
+        ReservationService_(db).cambiar_fecha(
+            reservation_id, tee_slot_id=payload.tee_slot_id, actor=actor
+        )
+    )
+
+
+@router.post("/reservations/{reservation_id}/cambiar-estado", response_model=ReservationOut)
+def cambiar_estado(
+    reservation_id: int,
+    payload: ReservationCambioDeEstado,
+    db: Session = Depends(get_db),
+    actor: User = Depends(RequirePermission(Permission.CHECKIN_PERFORM)),
+):
+    """Corrige el estado: el mismo día el mostrador, otro día solo el administrador."""
+    return _reservation_out(
+        ReservationService_(db).cambiar_estado(
+            reservation_id, estado=payload.estado, nota=payload.nota, actor=actor
         )
     )
 

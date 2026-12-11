@@ -204,6 +204,19 @@ class ReservationInterrupt(BaseModel):
     motivo: str = Field(min_length=3, max_length=500)
 
 
+class ReservationCambioDeFecha(BaseModel):
+    """Cambia el día y la hora de una reserva pagada. Sigue siendo la misma reserva."""
+
+    tee_slot_id: int
+
+
+class ReservationCambioDeEstado(BaseModel):
+    """Corrige a mano el estado de una reserva. La nota es obligatoria."""
+
+    estado: str = Field(pattern="^(CONFIRMADA|COMPLETADA|CANCELADA|NO_SHOW)$")
+    nota: str = Field(min_length=3, max_length=300)
+
+
 class ReservationReschedule(BaseModel):
     """La salida nueva donde el huésped juega su ronda de cortesía."""
 
@@ -279,6 +292,7 @@ class ReservationOut(BaseModel):
 
     # --- Campo suspendido ---
     interrupted_at_hole: Optional[int] = None
+    reagendada_veces: int = 0
     interrupted_reason: Optional[str] = None
     interrupted_at: Optional[datetime] = None
     # Folio de la partida que se interrumpió, si esta es su reposición.

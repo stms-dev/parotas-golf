@@ -36,7 +36,7 @@ from app.modules.identity.models import User
 from app.realtime.events import EventType, RealtimeEvent
 from app.realtime.manager import publish
 from app.core.config import settings
-from app.shared.tiempo import dia_cerrado, hoy as hoy_local, ya_paso
+from app.shared.tiempo import ahora as ahora_local, dia_cerrado, hoy as hoy_local, ya_paso
 from app.shared.enums import (
     AuditAction,
     BookingModality,
@@ -1172,6 +1172,201 @@ class ReservationService_:
         self._avisar_reserva(reposicion, EventType.RESERVA_CREADA)
         self._avisar_disponibilidad(slot, f"Cortesía {reposicion.folio} agendada")
         return reposicion
+
+    # ----------------------------------------------- cambio de fecha (misma reserva)
+    def _pagado_neto(self, reservation: Reservation) -> Decimal:
+        return sum(
+            (money((p.amount_mxn or ZERO) - (getattr(p, "change_mxn", None) or ZERO))
+             for p in pagos_de_la_reserva(reservation)),
+            start=ZERO,
+        )
+
+    def _mismas_tarifas(self, reservation: Reservation, actual: TeeSlot, nuevo: TeeSlot) -> bool:
+        """¿Cada jugador paga lo mismo en la fecha nueva que en la actual?
+
+        Se compara el plan de tarifa que le toca a cada uno, no el total: así
+        un día entre semana solo se cambia por otro con la misma tarifa.
+        """
+        if reservation.modality == BookingModality.PRACTICA:
+            servicio = self.servicio_practica()
+            return servicio is None or money(servicio.price_on(actual.slot_date)) == money(
+                servicio.price_on(nuevo.slot_date)
+            )
+        for jugador in reservation.players:
+            planes = []
+            for ranura in (actual, nuevo):
+                plan, _ = self.pricing.resolve_player_rate(
+                    modality=getattr(reservation.modality, "value", reservation.modality), holes=reservation.holes,
+                    age=jugador.age, category=jugador.category, is_local=False,
+                    on_date=ranura.slot_date, at_time=ranura.slot_time,
+                )
+                planes.append(plan.id)
+            if planes[0] != planes[1]:
+                return False
+        return True
+
+    def cambiar_fecha(self, reservation_id: int, *, tee_slot_id: int, actor: User) -> Reservation:
+        """Pasa una reserva pagada a otro día u hora. Misma reserva, mismo pago.
+
+        Reglas: solo pagada y que aún no llega; con más de 24 horas de aviso;
+        una sola vez; y la fecha nueva debe tener la misma tarifa.
+        """
+        reservation = self.get(reservation_id)
+        if reservation.status not in (ReservationStatus.PENDIENTE, ReservationStatus.CONFIRMADA):
+            raise BusinessRuleError("Solo se reagenda una reserva que todavía no llega.")
+        if reservation.total <= 0 or self._pagado_neto(reservation) < reservation.total:
+            raise BusinessRuleError("Solo se pueden reagendar reservas pagadas por completo.")
+        if (reservation.reagendada_veces or 0) >= 1:
+            raise BusinessRuleError("Esta reserva ya se reagendó una vez. No se puede mover de nuevo.")
+        actual = reservation.tee_slot
+        if actual.id == tee_slot_id:
+            raise BusinessRuleError("Elija un horario distinto al actual.")
+        salida = datetime.combine(actual.slot_date, actual.slot_time)
+        if salida - ahora_local() < timedelta(hours=24):
+            raise BusinessRuleError(
+                "Con menos de 24 horas de aviso ya no se puede reagendar."
+            )
+
+        nuevo = self.slots.get_for_update(tee_slot_id)
+        if not nuevo:
+            raise NotFoundError(f"Franja {tee_slot_id} no encontrada")
+        if ya_paso(nuevo.slot_date, nuevo.slot_time):
+            raise BusinessRuleError("Ese horario ya pasó. Elija uno posterior.")
+        if not self._mismas_tarifas(reservation, actual, nuevo):
+            raise BusinessRuleError(
+                "El día elegido tiene otra tarifa. Elija un día con la misma tarifa "
+                "(por ejemplo, entre semana por entre semana)."
+            )
+        self._assert_slot_available(nuevo, len(reservation.players), reservation.modality)
+
+        carritos = reservation.carts_used or 0
+        if nuevo.slot_date != actual.slot_date:
+            situacion = self.recursos.situacion(nuevo.slot_date)
+            carritos = self.recursos.carritos_para(
+                len(reservation.players), situacion["personas_por_carrito"]
+            )
+            if carritos > situacion["carritos_libres"]:
+                raise BusinessRuleError(
+                    f"No hay carritos suficientes para el {nuevo.slot_date.strftime('%d/%m')}: "
+                    f"se necesitan {carritos} y quedan {situacion['carritos_libres']}."
+                )
+
+        antes = f"{actual.slot_date.strftime('%d/%m/%Y')} {actual.slot_time.strftime('%H:%M')}"
+        reservation.tee_slot_id = nuevo.id
+        reservation.carts_used = carritos
+        reservation.reagendada_veces = (reservation.reagendada_veces or 0) + 1
+        marca = f"[Reagendada] de {antes} a {nuevo.slot_date.strftime('%d/%m/%Y')} {nuevo.slot_time.strftime('%H:%M')} por {actor.full_name}."
+        reservation.notes = f"{reservation.notes}\n{marca}" if reservation.notes else marca
+        self.db.flush()
+        self._recalculate_slot(actual)
+        self._recalculate_slot(nuevo)
+
+        self.audit.log(
+            user=actor, action=AuditAction.MODIFICAR, module=self.MODULE,
+            entity="Reservation", entity_id=reservation.id,
+            old_value=antes,
+            new_value=f"{nuevo.slot_date.strftime('%d/%m/%Y')} {nuevo.slot_time.strftime('%H:%M')}",
+            description=f"Reserva {reservation.folio} reagendada: {marca}",
+        )
+        self.db.commit()
+        self.db.refresh(reservation)
+        self._avisar_reserva(reservation, EventType.RESERVA_ACTUALIZADA)
+        for ranura in (actual, nuevo):
+            self.db.refresh(ranura)
+            self._avisar_disponibilidad(ranura, f"{reservation.folio} reagendada")
+        return reservation
+
+    # ------------------------------------------------ corregir el estado a mano
+    ESTADOS_CORREGIBLES = (
+        ReservationStatus.CONFIRMADA, ReservationStatus.COMPLETADA,
+        ReservationStatus.CANCELADA, ReservationStatus.NO_SHOW,
+    )
+    ESTADOS_DE_ORIGEN = (
+        ReservationStatus.PENDIENTE, ReservationStatus.CONFIRMADA, ReservationStatus.NO_SHOW,
+    )
+
+    def cambiar_estado(
+        self, reservation_id: int, *, estado: str, nota: str, actor: User
+    ) -> Reservation:
+        """Corrige el estado de una reserva: el mismo día, el mostrador; otro día, el admin.
+
+        Es la salida para cuando el mostrador no marcó a tiempo que sí jugaron.
+        El dinero no se toca: los pagos se quedan donde están.
+        """
+        from app.shared.enums import UserRole
+
+        reservation = self.get(reservation_id)
+        nuevo_estado = ReservationStatus(estado)
+        if nuevo_estado not in self.ESTADOS_CORREGIBLES:
+            raise BusinessRuleError("Ese estado no se puede elegir a mano.")
+        if reservation.status not in self.ESTADOS_DE_ORIGEN:
+            raise BusinessRuleError(
+                "Una reserva en check-in, en juego, interrumpida, completada o cancelada "
+                "ya no se corrige a mano."
+            )
+        if nuevo_estado == reservation.status:
+            raise BusinessRuleError("La reserva ya tiene ese estado.")
+        slot = reservation.tee_slot
+        es_admin = actor.role == UserRole.SUPER_ADMIN
+        es_de_hoy = slot.slot_date == hoy_local()
+        if not es_de_hoy and not es_admin:
+            raise BusinessRuleError(
+                "Solo el administrador puede cambiar el estado de una reserva de otro día."
+            )
+        pagado = self._pagado_neto(reservation)
+        if (reservation.status == ReservationStatus.NO_SHOW and slot.slot_date < hoy_local()
+                and pagado < reservation.total):
+            raise BusinessRuleError(
+                "Esta reserva no se presentó y no está pagada: queda solo de consulta."
+            )
+
+        anterior = reservation.status
+        ahora_ = datetime.utcnow()
+        if anterior == ReservationStatus.NO_SHOW and nuevo_estado in (
+            ReservationStatus.CONFIRMADA, ReservationStatus.COMPLETADA
+        ):
+            # La salida se había liberado: se vuelve a tomar solo si sigue habiendo lugar.
+            self._assert_slot_available(slot, len(reservation.players), reservation.modality)
+
+        reservation.status = nuevo_estado
+        if nuevo_estado == ReservationStatus.CANCELADA:
+            reservation.cancelled_at = ahora_
+            reservation.cancelled_by_id = actor.id
+            reservation.cancellation_reason = nota
+            from app.modules.cuponeras.service import Cuponeras
+
+            Cuponeras(self.db).devolver_de_reserva(
+                reservation.folio, actor, f"Reserva {reservation.folio} cancelada"
+            )
+        elif nuevo_estado == ReservationStatus.COMPLETADA:
+            for jugador in reservation.players:
+                if not jugador.arrived:
+                    jugador.arrived = True
+                    jugador.arrived_at = ahora_
+            if reservation.checked_in_at is None:
+                reservation.checked_in_at = ahora_
+                reservation.checked_in_by_id = actor.id
+            reservation.completed_at = ahora_
+        elif nuevo_estado == ReservationStatus.CONFIRMADA and reservation.confirmed_at is None:
+            reservation.confirmed_at = ahora_
+            reservation.confirmed_by_id = actor.id
+        marca = f"[Cambio de estado] {getattr(anterior, 'value', anterior)} → {nuevo_estado.value} por {actor.full_name}: {nota}"
+        reservation.notes = f"{reservation.notes}\n{marca}" if reservation.notes else marca
+        self.db.flush()
+        self._recalculate_slot(slot)
+
+        self.audit.log(
+            user=actor, action=AuditAction.MODIFICAR, module=self.MODULE,
+            entity="Reservation", entity_id=reservation.id,
+            old_value=anterior, new_value=nuevo_estado,
+            description=f"Reserva {reservation.folio}: {marca}",
+        )
+        self.db.commit()
+        self.db.refresh(reservation)
+        self._avisar_reserva(reservation, EventType.RESERVA_ACTUALIZADA)
+        self.db.refresh(slot)
+        self._avisar_disponibilidad(slot, f"{reservation.folio} cambió a {nuevo_estado.value}")
+        return reservation
 
     # ------------------------------------------- control de partidas abiertas
     def dia_admite_abiertas(self, dia: date) -> bool:
