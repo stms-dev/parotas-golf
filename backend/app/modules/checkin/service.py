@@ -22,7 +22,7 @@ from app.modules.catalog.service import (
     PGAService,
     SettingsService,
 )
-from app.modules.checkin.schemas import CheckInRequest, PGAApplicationResult
+from app.modules.checkin.schemas import CheckInRequest, PagoAnticipadoRequest, PGAApplicationResult
 from app.modules.identity.models import User
 from app.modules.treasury.service import CashSessionService
 from app.realtime.events import EventType, RealtimeEvent
@@ -412,6 +412,67 @@ class CheckInService:
         self.db.refresh(reservation)
         cuponeras.avisar_uso(cup, uso)
         return reservation
+
+    # ---------------------------------------------------------- pago anticipado
+    def pago_anticipado(self, reservation_id: int, data: PagoAnticipadoRequest, actor: User) -> dict:
+        """Cobra el saldo de una reserva de otro día.
+
+        El dinero entra hoy, en la caja de hoy, que es cuando se recibió. La
+        reserva no cambia de día ni marca llegada: eso se registra el día de
+        juego, cuando la pantalla ya la muestra como pagada.
+        """
+        from app.shared.tiempo import hoy
+
+        reservation = self.reservations.get(reservation_id)
+        if reservation.status not in (ReservationStatus.PENDIENTE, ReservationStatus.CONFIRMADA):
+            raise BusinessRuleError(
+                f"No se puede cobrar por adelantado una reserva en estado {reservation.status}"
+            )
+        dia = reservation.tee_slot.slot_date if reservation.tee_slot else None
+        if dia is None or dia <= hoy():
+            raise BusinessRuleError(
+                "Esta reserva es de hoy: el cobro se registra al confirmar la llegada."
+            )
+
+        paid = self._total_paid(reservation)
+        saldo = money(money(reservation.total) - paid)
+        if saldo <= 0:
+            raise BusinessRuleError("Esta reserva ya está pagada.")
+
+        # Se cobra el saldo completo: nunca por partes.
+        cambio = self._validar_cobro(data.payments, saldo, "el saldo de la reserva")
+        self._register_payments(reservation, data.payments, actor, cambio=cambio)
+        self.db.flush()
+        self.db.refresh(reservation)
+
+        reservation.attended_by_name = data.attended_by_name.strip()
+        if reservation.status == ReservationStatus.PENDIENTE:
+            assert_transition(reservation.status, ReservationStatus.CONFIRMADA)
+            reservation.status = ReservationStatus.CONFIRMADA
+            reservation.confirmed_at = datetime.utcnow()
+            reservation.confirmed_by_id = actor.id
+
+        pagado = self._total_paid(reservation)
+        self.audit.log(
+            user=actor, action=AuditAction.PAGO, module=self.MODULE,
+            entity="Reservation", entity_id=reservation.id,
+            new_value=f"{saldo} MXN",
+            description=(
+                f"Pago anticipado de {reservation.folio} (juega {dia}): ${saldo} MXN "
+                f"· {data.attended_by_name.strip()}"
+            ),
+        )
+        self.db.commit()
+        self.db.refresh(reservation)
+        return {
+            "folio": reservation.folio,
+            "status": reservation.status.value if hasattr(reservation.status, "value") else str(reservation.status),
+            "total": money(reservation.total),
+            "total_paid": pagado,
+            "balance": money(money(reservation.total) - pagado),
+            "change_mxn": cambio,
+            "message": f"Pago registrado. La llegada se registra el {dia.strftime('%d/%m/%Y')}.",
+        }
 
     # --------------------------------------------------------------- check-in
     def perform(self, reservation_id: int, data: CheckInRequest, actor: User) -> dict:

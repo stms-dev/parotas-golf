@@ -12,7 +12,7 @@ from app.modules.booking.schemas import PaymentOut, ReplayOut
 from typing import List
 
 from app.modules.checkin.schemas import (
-    AccountSummary, CheckInRequest, CheckInResult, CuponeraAplicarIn, ReplayRequest, ReplaySlot,
+    AccountSummary, CheckInRequest, PagoAnticipadoRequest, PagoAnticipadoResult, CheckInResult, CuponeraAplicarIn, ReplayRequest, ReplaySlot,
 )
 from app.modules.checkin.service import CheckInService
 from app.modules.identity.models import User
@@ -69,6 +69,17 @@ def perform_checkin(
 ):
     """Cierra el check-in: llegadas, PGA, servicios y cobro en una transacción."""
     return CheckInResult(**CheckInService(db).perform(reservation_id, payload, actor))
+
+
+@router.post("/{reservation_id}/pago-anticipado", response_model=PagoAnticipadoResult)
+def pago_anticipado(
+    reservation_id: int,
+    payload: PagoAnticipadoRequest,
+    db: Session = Depends(get_db),
+    actor: User = Depends(RequirePermission(Permission.CHECKIN_PERFORM)),
+):
+    """Cobra hoy una reserva que se juega otro día; la llegada se registra ese día."""
+    return PagoAnticipadoResult(**CheckInService(db).pago_anticipado(reservation_id, payload, actor))
 
 
 @router.post("/{reservation_id}/replay", response_model=ReplayOut)

@@ -78,6 +78,23 @@ class CheckInRequest(BaseModel):
     allow_partial_payment: bool = False
 
 
+class PagoAnticipadoRequest(BaseModel):
+    """Cobro de una reserva de otro día: entra a la caja de hoy, la llegada es después."""
+
+    attended_by_name: str = Field(min_length=3, max_length=120)
+    payments: List[PaymentLine] = Field(min_length=1)
+
+
+class PagoAnticipadoResult(BaseModel):
+    folio: str
+    status: str
+    total: Decimal
+    total_paid: Decimal
+    balance: Decimal
+    change_mxn: Decimal
+    message: str
+
+
 class PGAApplicationResult(BaseModel):
     player_id: int
     player_name: str

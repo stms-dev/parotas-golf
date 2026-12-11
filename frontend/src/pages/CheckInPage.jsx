@@ -99,6 +99,12 @@ function bloquesDeJugadores(players, pgaActivo = true) {
   return bloques;
 }
 
+/** 2026-12-16 → 16/12/2026 */
+function fechaCorta(iso) {
+  const [a, m, d] = String(iso).slice(0, 10).split('-');
+  return `${d}/${m}/${a}`;
+}
+
 export default function CheckInPage() {
   const { can } = useAuth();
   const [termino, setTerm] = useState('');
@@ -224,12 +230,11 @@ export default function CheckInPage() {
       // marcar al ausente reviviría su Green Fee y pediría un cobro que ya no
       // existe, con riesgo de cobrarle dos veces al huésped.
       const yaAtendida = Boolean(full.checked_in_at);
-      setArrivals(
-        Object.fromEntries(full.players.map((p) => [p.id, yaAtendida ? p.arrived : true])),
-      );
-      setLlegadasAcomp(
-        Object.fromEntries(full.companions.map((c) => [c.id, yaAtendida ? c.arrived : true])),
-      );
+      // Reserva de otro día: nadie ha llegado, no se marca nada por default.
+      const deOtroDia = String(full.slot_date).slice(0, 10) > hoy();
+      const marcar = (previo) => (yaAtendida ? previo : !deOtroDia);
+      setArrivals(Object.fromEntries(full.players.map((p) => [p.id, marcar(p.arrived)])));
+      setLlegadasAcomp(Object.fromEntries(full.companions.map((c) => [c.id, marcar(c.arrived)])));
       setCupFolio('');
       setCupFicha(null);
       setCupError('');
@@ -268,9 +273,70 @@ export default function CheckInPage() {
     }
   }
 
+  /** Reserva de otro día: se cobra hoy y la llegada se registra el día de juego. */
+  async function cobrarAnticipado() {
+    if (!(await cobroEnRegla('el saldo'))) return;
+    const ok = await confirmar({
+      titulo: 'Registrar pago anticipado',
+      texto:
+        `Se cobrará hoy <b>${mxn(porCobrar)}</b> de la reserva <b>#${reservation.folio}</b>, ` +
+        `que juega el <b>${fechaCorta(reservation.slot_date)}</b>.` +
+        (cambio > 0
+          ? `<br>Recibido: <b>${mxn(totalCapturado)}</b> · <b>Cambio a entregar: ${mxn(cambio)}</b>`
+          : '') +
+        '<br><span style="font-size:0.9em;opacity:.75">El ingreso queda en la caja de hoy. ' +
+        'La llegada se registra el día de juego. No hay devoluciones.</span>',
+      confirmar: 'Sí, registrar pago',
+      icono: 'question',
+    });
+    if (!ok) return;
+    setSaving(true);
+    setError(null);
+    try {
+      try {
+        localStorage.setItem('ultimo_atendio', atiende.trim());
+      } catch {
+        /* Almacenamiento bloqueado: no es grave. */
+      }
+      const response = await checkinApi.pagoAnticipado(reservation.id, {
+        attended_by_name: atiende.trim(),
+        payments: lineasDePago.map((p) => ({
+          currency: p.currency,
+          amount: p.amount,
+          method: p.method,
+          reference: p.reference || null,
+          card_type: p.method === 'TARJETA' ? tipoTarjeta : null,
+        })),
+      });
+      refrescarEncabezado();
+      const actualizada = await bookingApi.getByFolio(reservation.folio).catch(() => null);
+      if (actualizada) setReservation(actualizada);
+      const cuenta = await checkinApi.lookup({ folio: reservation.folio }).catch(() => null);
+      if (cuenta) setAccount(cuenta);
+      setMontos(MONTOS_VACIOS);
+      setReferencia('');
+      setTipoTarjeta('');
+      await exito(
+        'Pago anticipado registrado',
+        `Reserva <b>#${reservation.folio}</b> pagada por <b>${mxn(response.total_paid)}</b>.` +
+          (Number(response.change_mxn) > 0 ? `<br>Cambio entregado: <b>${mxn(response.change_mxn)}</b>.` : '') +
+          `<br>${response.message}`,
+      );
+    } catch (err) {
+      setError(err.message);
+      await avisoError('No se pudo registrar el pago', err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function cobrar() {
     if (enReplay) {
       await cobrarReplay();
+      return;
+    }
+    if (esFutura) {
+      await cobrarAnticipado();
       return;
     }
     // Reserva con cuponera: si van a cobrarse jugadores que la cuponera puede
@@ -638,9 +704,19 @@ export default function CheckInPage() {
   const enReplay = replay && reservation?.status === 'EN_JUEGO';
   const replays = reservation?.replays || [];
 
+  /**
+   * Reserva de otro día, aún sin llegar: no hay jugadores presentes, así que el
+   * saldo sale del total de la reserva y se puede cobrar hoy completo.
+   */
+  const esFutura =
+    Boolean(reservation?.slot_date) &&
+    String(reservation.slot_date).slice(0, 10) > hoy() &&
+    ['PENDIENTE', 'CONFIRMADA'].includes(reservation?.status);
   const porCobrar = enReplay
     ? Number(precioReplay.toFixed(2))
-    : Number(Math.max(totalPrevisto - yaPagado, 0).toFixed(2));
+    : esFutura
+      ? Number(Math.max(Number(reservation?.total || 0) - yaPagado, 0).toFixed(2))
+      : Number(Math.max(totalPrevisto - yaPagado, 0).toFixed(2));
 
   const diferencia = Number((totalCapturado - porCobrar).toFixed(2));
   // Lo que no es efectivo tiene que caber en el saldo; el efectivo puede
@@ -1600,7 +1676,17 @@ export default function CheckInPage() {
 
                 {/* Sin saldo no hay nada que cobrar: se dice, y el bloque de
                     captura desaparece para que nadie cobre dos veces. */}
-                {!mostrarCobro && esperaLlegada ? (
+                {!mostrarCobro && esperaLlegada && esFutura ? (
+                  <div className="rounded-lg border border-estado-ok-border bg-estado-ok-bg p-5 text-center shadow-card">
+                    <Icono nombre="verificado" size={26} className="mx-auto text-estado-ok-text" />
+                    <p className="mt-1.5 font-serif text-headline-lg text-estado-ok-text">
+                      Pagada · juega el {fechaCorta(reservation.slot_date)}
+                    </p>
+                    <p className="text-body-lg text-on-surface-variant">
+                      Ya se pagaron {mxn(yaPagado)}. La llegada se registra el día de juego.
+                    </p>
+                  </div>
+                ) : !mostrarCobro && esperaLlegada ? (
                   // Pagada en línea, todavía no llega: se registra su llegada.
                   <div className="rounded-lg border border-estado-pend-border bg-estado-pend-bg p-5 text-center shadow-card">
                     <Icono nombre="historial" size={26} className="mx-auto text-estado-pend-text" />
@@ -1645,7 +1731,7 @@ export default function CheckInPage() {
                   <div className="rounded-lg border border-outline-variant/50 bg-surface-container-lowest p-5 shadow-card">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-label-md uppercase tracking-wider text-primary">
-                      {enReplay ? 'Cobro del replay' : 'Modalidad de cobro'}
+                      {enReplay ? 'Cobro del replay' : esFutura ? 'Pago anticipado' : 'Modalidad de cobro'}
                     </h3>
                     <div className="flex flex-wrap items-center gap-2">
                       <Selector
@@ -1879,7 +1965,9 @@ export default function CheckInPage() {
                       ? 'Registrando…'
                       : enReplay
                         ? `Cobrar replay · ${mxn(porCobrar)}`
-                        : 'Confirmar llegada y registrar pago'}
+                        : esFutura
+                          ? `Registrar pago anticipado · ${mxn(porCobrar)}`
+                          : 'Confirmar llegada y registrar pago'}
                   </button>
 
                   {enReplay ? (

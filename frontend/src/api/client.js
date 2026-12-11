@@ -292,6 +292,7 @@ export const bookingApi = {
 export const checkinApi = {
   lookup: (params) => api.get('/checkin/lookup', params),
   perform: (id, body) => api.post(`/checkin/${id}`, body),
+  pagoAnticipado: (id, body) => api.post(`/checkin/${id}/pago-anticipado`, body),
   replay: (id, body) => api.post(`/checkin/${id}/replay`, body),
   cuponera: (id, body) => api.post(`/checkin/${id}/cuponera`, body),
   replaySlots: (id) => api.get(`/checkin/${id}/replay-slots`),
