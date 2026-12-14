@@ -30,6 +30,12 @@ class CompanionArrival(BaseModel):
     arrived: bool = True
 
 
+class CompanionAddition(BaseModel):
+    """Acompañante que se suma en el mostrador. Llega con el grupo, así que ya está presente."""
+
+    full_name: str = Field(min_length=2, max_length=180)
+
+
 class ServiceAddition(BaseModel):
     service_id: int
     quantity: int = Field(default=1, ge=1, le=20)
@@ -70,6 +76,8 @@ class CheckInRequest(BaseModel):
 
     arrivals: List[PlayerArrival] = Field(default_factory=list)
     companion_arrivals: List[CompanionArrival] = Field(default_factory=list)
+    # Acompañantes que se agregan en el mostrador: $800 cada uno, sin cupo.
+    companions_added: List[CompanionAddition] = Field(default_factory=list, max_length=8)
     pga_validations: List[PlayerPGAValidation] = Field(default_factory=list)
     services: List[ServiceAddition] = Field(default_factory=list)
     payments: List[PaymentLine] = Field(default_factory=list)

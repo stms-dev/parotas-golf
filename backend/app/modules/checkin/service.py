@@ -518,6 +518,55 @@ class CheckInService:
                 )
             companion.arrived = arrival.arrived
 
+        # 1b. Acompañantes que se suman en el mostrador. No juegan ni ocupan
+        #     cupo; pagan su lugar igual que los que vienen de la reserva. Su
+        #     línea de cobro es la misma (ACOMPANANTE) y el recálculo de abajo
+        #     la ajusta a los que están presentes.
+        if data.companions_added:
+            from sqlalchemy import select
+
+            from app.modules.booking.models import ReservationCompanion
+            from app.modules.catalog.models import AdditionalService
+
+            servicio_acomp = self.db.execute(
+                select(AdditionalService).where(AdditionalService.code == "ACOMPANANTE")
+            ).scalar_one_or_none()
+            if not servicio_acomp or not servicio_acomp.is_active:
+                raise ValidationError("El servicio de acompañante no está disponible")
+            for nuevo in data.companions_added:
+                self.db.add(
+                    ReservationCompanion(
+                        reservation_id=reservation.id,
+                        full_name=nuevo.full_name.strip(),
+                        arrived=True,
+                    )
+                )
+            if not any(
+                s.service and s.service.code == "ACOMPANANTE" for s in reservation.services
+            ):
+                self.db.add(
+                    ReservationService(
+                        reservation_id=reservation.id,
+                        service_id=servicio_acomp.id,
+                        quantity=0,
+                        unit_price_applied=servicio_acomp.price,
+                        total=ZERO,
+                        notes="Acompañante (no juega)",
+                        added_at_counter=True,
+                    )
+                )
+            self.db.flush()
+            self.db.refresh(reservation)
+            self.audit.log(
+                user=actor, action=AuditAction.MODIFICAR, module=self.MODULE,
+                entity="Reservation", entity_id=reservation.id,
+                description=(
+                    f"{reservation.folio}: se agregaron en el mostrador "
+                    f"{len(data.companions_added)} acompañante(s): "
+                    + ", ".join(n.full_name.strip() for n in data.companions_added)
+                ),
+            )
+
         # 2. PGA.
         pga_results = self.apply_pga(reservation, data.pga_validations, actor)
 

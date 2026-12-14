@@ -151,6 +151,8 @@ export default function CheckInPage() {
   const [replay, setReplay] = useState(false);
   /** Llegada de cada acompañante, igual que la de los jugadores. */
   const [llegadasAcomp, setLlegadasAcomp] = useState({});
+  /** Acompañantes que se suman en el mostrador: solo el nombre de cada uno. */
+  const [nuevosAcomp, setNuevosAcomp] = useState([]);
   /** Horarios libres para el replay (null = aún no se consultan) y el elegido. */
   const [salidasReplay, setSalidasReplay] = useState(null);
   const [salidaReplay, setSalidaReplay] = useState(null);
@@ -249,6 +251,7 @@ export default function CheckInPage() {
         cuponerasApi.porCodigo(full.cuponera_folio).then(setCupFicha).catch((err) => setCupError(err.message));
       }
       setAddedServices([]);
+      setNuevosAcomp([]);
       setModalidad('unico');
       setMoneda('MXN');
       setMetodo('EFECTIVO');
@@ -358,6 +361,13 @@ export default function CheckInPage() {
       });
       if (!seguir) return;
     }
+    if (nuevosAcomp.some((n) => n.trim().length < 2)) {
+      await avisoError(
+        'Falta el nombre del acompañante',
+        'Escriba el nombre de cada acompañante que agregó, o quite el que no lleve.',
+      );
+      return;
+    }
     // Pagada en línea y sin nada extra: solo se registra la llegada.
     const soloLlegada = esperaLlegada;
     if (soloLlegada && !Object.values(arrivals).some(Boolean)) {
@@ -425,6 +435,7 @@ export default function CheckInPage() {
             apply_benefit: pga[p.id].decision === 'valida',
           })),
         services: addedServices,
+        companions_added: nuevosAcomp.map((nombre) => ({ full_name: nombre.trim() })),
         payments: (soloLlegada ? [] : lineasDePago).map((p) => ({
           currency: p.currency,
           amount: p.amount,
@@ -440,7 +451,15 @@ export default function CheckInPage() {
       // volver a teclear el folio solo para imprimir el recibo, que es
       // justamente lo que sigue.
       const actualizada = await bookingApi.getByFolio(reservation.folio).catch(() => null);
-      if (actualizada) setReservation(actualizada);
+      if (actualizada) {
+        setReservation(actualizada);
+        // Los acompañantes nuevos ya existen en el servidor: pasan a la lista
+        // normal con su llegada.
+        setLlegadasAcomp(
+          Object.fromEntries((actualizada.companions || []).map((c) => [c.id, Boolean(c.arrived)])),
+        );
+      }
+      setNuevosAcomp([]);
       const cuenta = await checkinApi
         .lookup({ folio: reservation.folio })
         .catch(() => null);
@@ -675,11 +694,17 @@ export default function CheckInPage() {
   const acompanantes = reservation?.companions || [];
   const acompPresentes = acompanantes.filter((c) => llegadasAcomp[c.id]);
   const acompAusentes = acompanantes.filter((c) => !llegadasAcomp[c.id]);
-  const precioAcompanante = Number(lineasAcompanante[0]?.unit_price_applied || 0);
+  const servicioAcompanante = services.find((s) => s.code === 'ACOMPANANTE');
+  const precioAcompanante = Number(
+    lineasAcompanante[0]?.unit_price_applied || servicioAcompanante?.price || 0,
+  );
+  const nombresNuevos = nuevosAcomp.map((n) => n.trim()).filter(Boolean);
   // Lo que el servidor tiene cargado hoy por acompañantes, y lo que se cobra
   // con las llegadas que va marcando el mostrador.
   const acompGuardado = lineasAcompanante.reduce((suma, s) => suma + Number(s.total), 0);
-  const totalAcompanantes = Number((precioAcompanante * acompPresentes.length).toFixed(2));
+  const totalAcompanantes = Number(
+    (precioAcompanante * (acompPresentes.length + nuevosAcomp.length)).toFixed(2),
+  );
   const serviciosDelHotel = (reservation?.services || []).filter(
     (s) => s.service_code !== 'ACOMPANANTE',
   );
@@ -1384,6 +1409,68 @@ export default function CheckInPage() {
                       </div>
                     );
                   })}
+                  {/* Acompañantes que se suman en el mostrador: no juegan ni
+                      ocupan cupo, pagan su lugar. Cada uno lleva su nombre. */}
+                  {servicioAcompanante && (
+                    <div
+                      className={`rounded border p-4 transition sm:col-span-2 ${
+                        nuevosAcomp.length
+                          ? 'border-primary-container bg-primary-fixed/30'
+                          : 'border-outline-variant/50'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <span className="min-w-0">
+                          <span className="block text-title-md text-primary">
+                            Acompañante (no juega)
+                          </span>
+                          <span className="block font-mono text-label-sm text-outline">
+                            {mxn(precioAcompanante)}
+                            {tasa ? ` (${usd(precioAcompanante / tasa)})` : ''} por persona · sin
+                            ocupar lugar en la salida
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          disabled={bloqueada || nuevosAcomp.length >= 8}
+                          onClick={() => setNuevosAcomp([...nuevosAcomp, ''])}
+                          className="shrink-0 rounded border border-primary-container px-3 py-1.5 text-label-md uppercase tracking-wider text-primary transition hover:bg-primary-fixed/40 disabled:opacity-40"
+                        >
+                          + Agregar
+                        </button>
+                      </div>
+                      {nuevosAcomp.length > 0 && (
+                        <ul className="mt-3 space-y-2">
+                          {nuevosAcomp.map((nombre, i) => (
+                            <li key={i} className="flex items-center gap-2">
+                              <input
+                                type="text"
+                                value={nombre}
+                                maxLength={180}
+                                disabled={bloqueada}
+                                placeholder="Nombre del acompañante"
+                                onChange={(e) =>
+                                  setNuevosAcomp(
+                                    nuevosAcomp.map((n, j) => (j === i ? e.target.value : n)),
+                                  )
+                                }
+                                className="min-w-0 flex-1 rounded border border-outline-variant bg-surface-container-lowest px-3 py-2 text-body-lg"
+                              />
+                              <button
+                                type="button"
+                                disabled={bloqueada}
+                                aria-label="Quitar acompañante"
+                                onClick={() => setNuevosAcomp(nuevosAcomp.filter((_, j) => j !== i))}
+                                className="shrink-0 rounded border border-outline-variant px-3 py-2 text-body-lg text-outline transition hover:bg-surface-container-low"
+                              >
+                                ✕
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
                   {services.length === 0 && (
                     <p className="py-6 text-center text-body-lg text-outline sm:col-span-2">
                       Sin servicios dados de alta.
@@ -1442,10 +1529,10 @@ export default function CheckInPage() {
                       />
                     ))}
 
-                    {acompPresentes.length > 0 && (
+                    {acompPresentes.length + nuevosAcomp.length > 0 && (
                       <Linea
-                        t={`${acompPresentes.length}× Acompañante (no juega)`}
-                        nota={acompPresentes.map((c) => c.full_name).join(', ')}
+                        t={`${acompPresentes.length + nuevosAcomp.length}× Acompañante (no juega)`}
+                        nota={[...acompPresentes.map((c) => c.full_name), ...nombresNuevos].join(', ')}
                         v={mxn(totalAcompanantes)}
                       />
                     )}
