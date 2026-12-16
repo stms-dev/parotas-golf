@@ -33,7 +33,7 @@ def _completa(c, con_usos: bool = True) -> CuponeraOut:
         descuento = money((lista - Decimal(c.precio_total)) / lista * 100)
     return CuponeraOut(
         id=c.id, folio=c.folio, titular_nombre=c.titular_nombre, empresa=c.empresa, telefono=c.telefono,
-        correo=c.correo, pases_total=c.pases_total, pases_usados=c.pases_usados, saldo=c.saldo,
+        correo=c.correo, correo_copia=c.correo_copia, pases_total=c.pases_total, pases_usados=c.pases_usados, saldo=c.saldo,
         hoyos_18=c.hoyos_18, hoyos_9=c.hoyos_9, precio_total=c.precio_total, precio_lista=c.precio_lista,
         descuento_pct=descuento, precio_por_pase=money(Decimal(c.precio_total) / c.pases_total),
         vence_el=c.vence_el, fechas_bloqueadas=bloqueos_de(c), pago_estado=c.pago_estado,

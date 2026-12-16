@@ -26,6 +26,9 @@ class Cuponera(Base):
     empresa: Mapped[Optional[str]] = mapped_column(String(180), nullable=True)
     telefono: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     correo: Mapped[Optional[str]] = mapped_column(String(180), nullable=True)
+    # Opcional: otra dirección que recibe copia (CC, visible) de todo lo que se
+    # le manda al titular: la tarjeta y los avisos de pases.
+    correo_copia: Mapped[Optional[str]] = mapped_column(String(180), nullable=True)
 
     pases_total: Mapped[int] = mapped_column(Integer, nullable=False)
     pases_usados: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")

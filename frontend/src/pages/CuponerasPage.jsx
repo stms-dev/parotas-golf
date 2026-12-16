@@ -423,6 +423,7 @@ function Detalle({ id, admin, onClose, onCambio }) {
             <Dato t="Pago" v={c.pago_estado === 'PAGADA' ? `Pagada · ref. ${c.pago_referencia} · ${fechaHora(c.pagada_en)} · ${c.pago_confirmo_nombre}` : 'Pendiente de transferencia'} />
             {c.empresa && <Dato t="Empresa" v={c.empresa} />}
             {(c.telefono || c.correo) && <Dato t="Contacto" v={[c.telefono, c.correo].filter(Boolean).join(' · ')} />}
+            {c.correo_copia && <Dato t="Copia a" v={c.correo_copia} />}
             <Dato t="Vendió" v={`${c.creada_por_nombre || '—'} · ${fechaHora(c.created_at)}`} />
             {c.notas && <Dato t="Notas" v={c.notas} />}
           </dl>
@@ -606,6 +607,7 @@ function Formulario({ inicial = null, onClose, onListo }) {
     empresa: inicial?.empresa || '',
     telefono: inicial?.telefono || '',
     correo: inicial?.correo || '',
+    correo_copia: inicial?.correo_copia || '',
     pases_total: String(inicial?.pases_total ?? 50),
     hoyos_18: inicial?.hoyos_18 ?? true,
     hoyos_9: inicial?.hoyos_9 ?? false,
@@ -635,7 +637,7 @@ function Formulario({ inicial = null, onClose, onListo }) {
     setEnviando(true);
     const comun = {
       titular_nombre: f.titular_nombre.trim(), empresa: f.empresa.trim() || null, telefono: f.telefono.trim() || null,
-      correo: f.correo.trim() || null, pases_total: pases, hoyos_18: f.hoyos_18, hoyos_9: f.hoyos_9,
+      correo: f.correo.trim() || null, correo_copia: f.correo_copia.trim() || null, pases_total: pases, hoyos_18: f.hoyos_18, hoyos_9: f.hoyos_9,
       precio_total: String(precio), precio_lista: lista == null ? null : String(lista), vence_el: f.vence_el,
       fechas_bloqueadas: bloqueos.map((b) => ({ desde: b.desde, hasta: b.hasta, motivo: b.motivo || null })),
       notas: f.notas.trim() || null,
@@ -662,6 +664,8 @@ function Formulario({ inicial = null, onClose, onListo }) {
           <label><span className={ETIQUETA}>Empresa (opcional)</span><input value={f.empresa} onChange={poner('empresa')} className={CAMPO} /></label>
           <label><span className={ETIQUETA}>Teléfono (opcional)</span><input value={f.telefono} onChange={poner('telefono')} className={CAMPO} /></label>
           <label><span className={ETIQUETA}>Correo (recomendado)</span><input type="email" value={f.correo} onChange={poner('correo')} className={CAMPO} placeholder="Ahí le llega su cuponera y cuántos pases le quedan" /></label>
+          <div className="hidden sm:block" />
+          <label><span className={ETIQUETA}>Correo para copia (opcional)</span><input type="email" value={f.correo_copia} onChange={poner('correo_copia')} className={CAMPO} placeholder="Recibe copia de lo que se le manda al titular" data-testid="f-correo-copia" /></label>
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
           <label><span className={ETIQUETA}>Pases (Green Fees)</span><input type="number" min={1} value={f.pases_total} onChange={poner('pases_total')} className={CAMPO} data-testid="f-pases" /></label>

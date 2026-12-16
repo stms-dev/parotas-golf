@@ -264,6 +264,17 @@ class MailingService:
         texto, html = cuerpo_recibo(reservation)
         return texto, html, None
 
+    @staticmethod
+    def _copia(correo: OutboxEmail) -> List[str]:
+        """Quien recibe copia (CC): la que se capturó en la cuponera. Solo en
+        correos de cuponera, y nunca si es la misma a la que ya va el correo."""
+        if not correo.cuponera_id or not correo.cuponera:
+            return []
+        copia = (correo.cuponera.correo_copia or "").strip()
+        if not copia or copia.lower() == (correo.to_email or "").strip().lower():
+            return []
+        return [copia]
+
     def cuerpo_resend(self, correo: OutboxEmail) -> dict:
         """El correo tal como lo recibe la API, ya listo para mandar.
 
@@ -282,6 +293,8 @@ class MailingService:
             "text": texto,
             "html": html,
         }
+        if self._copia(correo):
+            cuerpo["cc"] = self._copia(correo)
 
         if qr:
             es_cuponera = bool(correo.cuponera_id)
@@ -330,6 +343,9 @@ class MailingService:
         mensaje["Subject"] = correo.subject
         mensaje["From"] = f"{settings.MAIL_FROM_NAME} <{settings.remitente}>"
         mensaje["To"] = correo.to_email
+        if self._copia(correo):
+            # send_message también entrega a las direcciones de Cc.
+            mensaje["Cc"] = ", ".join(self._copia(correo))
         mensaje.set_content(texto)
         mensaje.add_alternative(html, subtype="html")
 

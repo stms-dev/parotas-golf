@@ -173,6 +173,7 @@ class Cuponeras:
             empresa=(datos.empresa or "").strip() or None,
             telefono=(datos.telefono or "").strip() or None,
             correo=(datos.correo or "").strip() or None,
+            correo_copia=(datos.correo_copia or "").strip() or None,
             pases_total=datos.pases_total,
             hoyos_18=datos.hoyos_18,
             hoyos_9=datos.hoyos_9,

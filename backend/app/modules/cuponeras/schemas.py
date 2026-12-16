@@ -16,6 +16,7 @@ class CuponeraIn(BaseModel):
     empresa: Optional[str] = Field(default=None, max_length=180)
     telefono: Optional[str] = Field(default=None, max_length=40)
     correo: Optional[str] = Field(default=None, max_length=180)
+    correo_copia: Optional[str] = Field(default=None, max_length=180)
     pases_total: int = Field(ge=1, le=5000)
     hoyos_18: bool = True
     hoyos_9: bool = False
@@ -36,6 +37,7 @@ class CuponeraUpdate(BaseModel):
     empresa: Optional[str] = Field(default=None, max_length=180)
     telefono: Optional[str] = Field(default=None, max_length=40)
     correo: Optional[str] = Field(default=None, max_length=180)
+    correo_copia: Optional[str] = Field(default=None, max_length=180)
     pases_total: Optional[int] = Field(default=None, ge=1, le=5000)
     hoyos_18: Optional[bool] = None
     hoyos_9: Optional[bool] = None
@@ -89,6 +91,7 @@ class CuponeraOut(BaseModel):
     empresa: Optional[str]
     telefono: Optional[str]
     correo: Optional[str]
+    correo_copia: Optional[str] = None
     pases_total: int
     pases_usados: int
     saldo: int
