@@ -14,7 +14,8 @@
  */
 import { useEffect, useState } from 'react';
 
-import { treasuryApi } from '../api/client';
+import { descargarExcel, treasuryApi } from '../api/client';
+import { error as avisoError } from '../utils/avisos';
 import { useAuth } from '../context/AuthContext';
 import { EVENTOS, useRealtimeEvent } from '../context/RealtimeContext';
 import { Alert, Paginador, Spinner, usePaginacion } from '../components/ui';
@@ -977,53 +978,45 @@ function Contado({ label, esperado, value, onChange, moneda = 'MXN' }) {
   );
 }
 
-/** Informe en CSV: es lo que abre cualquier hoja de cálculo sin plugins. */
-function exportarInforme(resumen, beneficios, start, end) {
-  const filas = [
-    ['Las Parotas · Informe de finanzas'],
-    ['Periodo', start, end],
-    [],
-    ['Concepto', 'Monto MXN'],
-    ['Venta bruta', resumen.gross_sales],
-    ['Cobrado', resumen.total_collected],
-    ['Pendiente de cobro', resumen.pending_collection],
-    ['Servicios', resumen.services_total],
-    ['Replays (sin comisión)', resumen.replays_total],
-    ['Descuentos PGA', resumen.pga_discounts],
-    ['Comisión a hoteles', resumen.hotel_commissions],
-    ['Ingreso neto del campo', resumen.net_course],
-    [],
-    ['Hotel', 'Reservas', 'Venta bruta', 'Descuento PGA', 'Comisión', 'Neto campo'],
-    ...resumen.by_hotel.map((h) => [
-      h.hotel_name,
-      h.reservations_count,
-      h.gross_sales,
-      h.pga_discounts,
-      h.commission_amount,
-      h.net_course,
-    ]),
-    [],
-    ['Fecha', 'Folio', 'Hotel', 'Jugador', 'PGA', 'Tarifa', 'Descuento', 'Final', 'Validó'],
-    ...beneficios.map((b) => [
-      b.slot_date,
-      b.folio,
-      b.hotel_name,
-      b.player_name,
-      b.pga_code,
-      b.base_rate,
-      b.discount,
-      b.final_rate,
-      b.validated_by,
-    ]),
+/** Informe de finanzas en Excel, con formato: resumen, ventas por hotel y descuentos PGA. */
+async function exportarInforme(resumen, beneficios, start, end) {
+  const bloques = [
+    {
+      titulo: `Las Parotas · Informe de finanzas · ${start} a ${end}`,
+      encabezado: ['Concepto', 'Monto MXN'],
+      formatos: ['texto', 'dinero'],
+      negrita_primera: true,
+      filas: [
+        ['Venta bruta', resumen.gross_sales],
+        ['Cobrado', resumen.total_collected],
+        ['Pendiente de cobro', resumen.pending_collection],
+        ['Servicios', resumen.services_total],
+        ['Replays (sin comisión)', resumen.replays_total],
+        ['Descuentos PGA', resumen.pga_discounts],
+        ['Comisión a hoteles', resumen.hotel_commissions],
+        ['Ingreso neto del campo', resumen.net_course],
+      ],
+    },
+    {
+      titulo: 'Por hotel',
+      encabezado: ['Hotel', 'Reservas', 'Venta bruta', 'Descuento PGA', 'Comisión', 'Neto campo'],
+      formatos: ['texto', 'entero', 'dinero', 'dinero', 'dinero', 'dinero'],
+      filas: resumen.by_hotel.map((h) => [
+        h.hotel_name, h.reservations_count, h.gross_sales, h.pga_discounts, h.commission_amount, h.net_course,
+      ]),
+    },
+    {
+      titulo: 'Descuentos PGA validados',
+      encabezado: ['Fecha', 'Folio', 'Hotel', 'Jugador', 'PGA', 'Tarifa', 'Descuento', 'Final', 'Validó'],
+      formatos: ['texto', 'texto', 'texto', 'texto', 'texto', 'dinero', 'dinero', 'dinero', 'texto'],
+      filas: beneficios.map((b) => [
+        b.slot_date, b.folio, b.hotel_name, b.player_name, b.pga_code, b.base_rate, b.discount, b.final_rate, b.validated_by,
+      ]),
+    },
   ];
-
-  const csv = filas
-    .map((fila) => fila.map((celda) => `"${String(celda ?? '').replace(/"/g, '""')}"`).join(','))
-    .join('\n');
-
-  const enlace = document.createElement('a');
-  enlace.href = URL.createObjectURL(new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' }));
-  enlace.download = `las-parotas-finanzas-${start}-a-${end}.csv`;
-  enlace.click();
-  URL.revokeObjectURL(enlace.href);
+  try {
+    await descargarExcel({ archivo: `las-parotas-finanzas-${start}-a-${end}.xlsx`, hoja: 'Finanzas', bloques });
+  } catch {
+    avisoError('No se pudo bajar el Excel', 'Intente de nuevo en un momento.');
+  }
 }

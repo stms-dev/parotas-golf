@@ -356,6 +356,30 @@ export const cuponerasApi = {
   anularUso: (id, body) => api.post(`/cuponeras/usos/${id}/anular`, body),
 };
 
+/**
+ * Baja un reporte como Excel de verdad (.xlsx, con formato). La pantalla manda
+ * lo que muestra en bloques: {titulo, encabezado, formatos, filas}. Los formatos
+ * son 'dinero' | 'entero' | 'decimal' | 'porcentaje' | 'texto'; una celda suelta
+ * puede llevar el suyo como {v: valor, f: formato}.
+ */
+export async function descargarExcel({ archivo, hoja, bloques }) {
+  const token = tokenStore.get();
+  const r = await fetch(`${BASE_URL}/exportar/excel`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify({ archivo, hoja, bloques }),
+  });
+  if (!r.ok) throw new ApiError('No se pudo generar el Excel', r.status);
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = archivo.endsWith('.xlsx') ? archivo : `${archivo}.xlsx`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 export const tiendaApi = {
   productos: (params) => api.get('/tienda/productos', params),
   /** Baja el inventario como Excel: solo los productos que se ven en pantalla. */

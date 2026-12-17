@@ -12,7 +12,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 
-import { tiendaApi } from '../../api/client';
+import { descargarExcel, tiendaApi } from '../../api/client';
 import Icono from '../../components/Icono';
 import { Modal, Paginador, usePaginacion } from '../../components/ui';
 import { confirmar, error as avisoError, exito } from '../../utils/avisos';
@@ -132,22 +132,24 @@ export default function Merma({ atiende, puedeAutorizar, onCambio }) {
     }
   }
 
-  function descargar() {
-    const filas = [
-      ['Folio', 'Fecha', 'Producto', 'Cantidad', 'Motivo', 'Justificación', 'Registró', 'Estado', 'Resolvió', 'Fecha resolución', 'Nota', 'Costo'],
-      ...(lista || []).map((m) => [
-        m.folio, m.created_at, m.producto_descripcion, m.cantidad, m.motivo_nombre, m.justificacion,
-        m.solicito_nombre, ESTADOS[m.estado]?.texto || m.estado, m.resolvio_nombre || '', m.resuelta_en || '',
-        m.nota_resolucion || '', m.costo_total ?? '',
-      ]),
-    ];
-    const csv = filas.map((f) => f.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
-    const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `merma-tienda-${desde}_${hasta}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  async function descargar() {
+    try {
+      await descargarExcel({
+        archivo: `merma-tienda-${desde}_${hasta}.xlsx`,
+        hoja: 'Merma',
+        bloques: [{
+          encabezado: ['Folio', 'Fecha', 'Producto', 'Cantidad', 'Motivo', 'Justificación', 'Registró', 'Estado', 'Resolvió', 'Fecha resolución', 'Nota', 'Costo'],
+          formatos: ['texto', 'texto', 'texto', 'entero', 'texto', 'texto', 'texto', 'texto', 'texto', 'texto', 'texto', 'dinero'],
+          filas: (lista || []).map((m) => [
+            m.folio, m.created_at, m.producto_descripcion, m.cantidad, m.motivo_nombre, m.justificacion,
+            m.solicito_nombre, ESTADOS[m.estado]?.texto || m.estado, m.resolvio_nombre || '', m.resuelta_en || '',
+            m.nota_resolucion || '', m.costo_total ?? '',
+          ]),
+        }],
+      });
+    } catch {
+      avisoError('No se pudo bajar el Excel', 'Intente de nuevo en un momento.');
+    }
   }
 
   return (
@@ -173,7 +175,7 @@ export default function Merma({ atiende, puedeAutorizar, onCambio }) {
           </label>
           <div className="ml-auto flex gap-2">
             <button onClick={descargar} disabled={!lista?.length} className={BOTON}>
-              <Icono nombre="descarga" size={15} /> Excel (CSV)
+              <Icono nombre="descarga" size={15} /> Excel
             </button>
             <button onClick={() => setNueva(true)} className={BOTON_FUERTE}>
               <Icono nombre="add" size={16} /> Registrar merma

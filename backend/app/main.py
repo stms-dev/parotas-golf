@@ -33,6 +33,7 @@ from app.modules.identity.router import router as auth_router
 from app.modules.identity.router import users_router
 from app.modules.cuponeras.router import router as cuponeras_router
 from app.modules.tienda.router import router as tienda_router
+from app.modules.exportar.router import router as exportar_router
 from app.modules.mailing.router import router as mailing_router
 from app.modules.pagos.router import router as publico_router
 from app.modules.treasury.router import router as treasury_router
@@ -304,6 +305,7 @@ for router in (
     treasury_router,
     events_router,
     tienda_router,
+    exportar_router,
     cuponeras_router,
     mailing_router,
     # Las rutas que el sitio del club llama sin cuenta.

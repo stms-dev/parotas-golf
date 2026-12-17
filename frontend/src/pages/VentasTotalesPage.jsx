@@ -13,7 +13,8 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 
-import { treasuryApi } from '../api/client';
+import { descargarExcel, treasuryApi } from '../api/client';
+import { error as avisoError } from '../utils/avisos';
 import { useAuth } from '../context/AuthContext';
 import { Alert, Paginador, Spinner, usePaginacion } from '../components/ui';
 import FacturacionCard from '../components/FacturacionCard';
@@ -133,22 +134,27 @@ export default function VentasTotalesPage() {
 
   const pag = usePaginacion([...filas].reverse(), 10, `${start}|${end}|${agrupar}|${seccion}`);
 
-  function exportar() {
-    const cab = ['Periodo', 'Sección', 'Efectivo MXN', 'Dólares (USD)', 'Dólares en MXN', 'Tarjeta', 'Transferencia', 'Pago en línea', 'Total'];
-    const lineas = [cab];
+  async function exportar() {
+    const filasExcel = [];
     for (const p of datos?.periodos || []) {
       for (const f of fuentes) {
         const v = p.por_fuente[f.clave];
-        lineas.push([p.etiqueta, f.nombre, v.efectivo_mxn, v.efectivo_usd, v.efectivo_usd_en_mxn, v.tarjeta, v.transferencia, v.pago_en_linea, v.total]);
+        filasExcel.push([p.etiqueta, f.nombre, v.efectivo_mxn, v.efectivo_usd, v.efectivo_usd_en_mxn, v.tarjeta, v.transferencia, v.pago_en_linea, v.total]);
       }
     }
-    const csv = lineas.map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `ventas-${start}-a-${end}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    try {
+      await descargarExcel({
+        archivo: `ventas-${start}-a-${end}.xlsx`,
+        hoja: 'Ventas',
+        bloques: [{
+          encabezado: ['Periodo', 'Sección', 'Efectivo MXN', 'Dólares (USD)', 'Dólares en MXN', 'Tarjeta', 'Transferencia', 'Pago en línea', 'Total'],
+          formatos: ['texto', 'texto', 'dinero', 'decimal', 'dinero', 'dinero', 'dinero', 'dinero', 'dinero'],
+          filas: filasExcel,
+        }],
+      });
+    } catch {
+      avisoError('No se pudo bajar el Excel', 'Intente de nuevo en un momento.');
+    }
   }
 
   return (
@@ -282,7 +288,7 @@ export default function VentasTotalesPage() {
                   onClick={exportar}
                   className="rounded border border-outline-variant px-3.5 py-2 text-label-sm uppercase tracking-wider text-on-surface-variant transition hover:bg-surface-container-low"
                 >
-                  Exportar CSV
+                  Exportar Excel
                 </button>
               </div>
             </div>

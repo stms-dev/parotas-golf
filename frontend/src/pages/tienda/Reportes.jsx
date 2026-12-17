@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 
-import { tiendaApi } from '../../api/client';
+import { descargarExcel, tiendaApi } from '../../api/client';
 import Icono from '../../components/Icono';
 import { error as avisoError } from '../../utils/avisos';
 import { fechaCorta, hoy, mxn } from '../../utils/format';
@@ -52,31 +52,48 @@ export default function Reportes() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [desde, hasta]);
 
-  function exportar() {
+  async function exportar() {
     if (!r) return;
-    const filas = [
-      ['Reporte de tienda', `${desde} a ${hasta}`],
-      [],
-      ['Ventas', r.ventas], ['Total', r.total], ['Costo', r.costo], ['Utilidad', r.utilidad],
-      ['Margen %', r.margen_pct], ['Piezas', r.piezas], ['Ticket promedio', r.ticket_promedio],
-      ['Descuentos', r.descuentos], ['Canceladas', r.canceladas],
-      [],
-      ['Merma autorizada (piezas)', r.merma?.piezas ?? 0], ['Merma autorizada (costo)', r.merma?.costo ?? 0],
-      ...(r.merma?.por_motivo || []).map((m) => [`  ${m.nombre}`, m.piezas, m.costo]),
-      [],
-      ['Fecha', 'Ventas', 'Total', 'Utilidad'],
-      ...r.por_dia.map((d) => [d.fecha, d.ventas, d.total, d.utilidad]),
-      [],
-      ['Codigo', 'Producto', 'Categoria', 'Piezas', 'Importe', 'Utilidad'],
-      ...r.top_productos.map((p) => [p.codigo, p.descripcion, p.categoria, p.piezas, p.importe, p.utilidad]),
+    const por = (v, f) => ({ v, f });
+    const bloques = [
+      {
+        titulo: `Reporte de tienda · ${desde} a ${hasta}`,
+        encabezado: ['Concepto', 'Valor'],
+        negrita_primera: true,
+        filas: [
+          ['Ventas', por(r.ventas, 'entero')], ['Total', por(r.total, 'dinero')], ['Costo', por(r.costo, 'dinero')],
+          ['Utilidad', por(r.utilidad, 'dinero')], ['Margen', por(r.margen_pct, 'porcentaje')],
+          ['Piezas', por(r.piezas, 'entero')], ['Ticket promedio', por(r.ticket_promedio, 'dinero')],
+          ['Descuentos', por(r.descuentos, 'dinero')], ['Canceladas', por(r.canceladas, 'entero')],
+        ],
+      },
+      {
+        titulo: 'Merma autorizada',
+        encabezado: ['Motivo', 'Piezas', 'Costo'],
+        formatos: ['texto', 'entero', 'dinero'],
+        filas: [
+          ['Total', r.merma?.piezas ?? 0, r.merma?.costo ?? 0],
+          ...(r.merma?.por_motivo || []).map((m) => [m.nombre, m.piezas, m.costo]),
+        ],
+      },
+      {
+        titulo: 'Por día',
+        encabezado: ['Fecha', 'Ventas', 'Total', 'Utilidad'],
+        formatos: ['texto', 'entero', 'dinero', 'dinero'],
+        filas: r.por_dia.map((d) => [d.fecha, d.ventas, d.total, d.utilidad]),
+      },
+      {
+        titulo: 'Productos más vendidos',
+        encabezado: ['Código', 'Producto', 'Categoría', 'Piezas', 'Importe', 'Utilidad'],
+        formatos: ['texto', 'texto', 'texto', 'entero', 'dinero', 'dinero'],
+        filas: r.top_productos.map((p) => [p.codigo, p.descripcion, p.categoria, p.piezas, p.importe, p.utilidad]),
+      },
     ];
-    const csv = filas.map((f) => f.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-    const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `reporte-tienda-${desde}-a-${hasta}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    try {
+      await descargarExcel({ archivo: `reporte-tienda-${desde}-a-${hasta}.xlsx`, hoja: 'Reporte de tienda', bloques });
+    } catch {
+      avisoError('No se pudo bajar el Excel', 'Intente de nuevo en un momento.');
+    }
   }
 
   return (
@@ -110,7 +127,7 @@ export default function Reportes() {
           <input type="date" value={hasta} min={desde} onChange={(e) => { setAtajo(''); setRango([desde, e.target.value]); }} className={CAMPO} />
         </label>
         <button type="button" onClick={exportar} disabled={!r} className={BOTON}>
-          <Icono nombre="descarga" size={15} /> CSV
+          <Icono nombre="descarga" size={15} /> Excel
         </button>
       </section>
 
