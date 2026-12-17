@@ -67,21 +67,15 @@ export default function Productos({ atiende }) {
       );
     });
   }, [productos, termino, categoria, filtro]);
-  // El catálogo es largo: de 15 en 15. Exportar a CSV sigue llevándose todos los filtrados.
+  // El catálogo es largo: de 15 en 15. Exportar a Excel sigue llevándose todos los filtrados.
   const pag = usePaginacion(visibles, 15, `${termino}|${categoria}|${filtro}`);
 
-  function exportar() {
-    const filas = [
-      ['Codigo', 'Descripcion', 'Categoria', 'Marca', 'Talla', 'Costo', 'Precio bruto', 'Precio neto', 'Tienda', 'Bodega', 'Merma', 'Total', 'Minimo', 'Maximo', 'Comprar', 'Activo'],
-      ...visibles.map((p) => [p.codigo, p.descripcion, p.categoria, p.marca || '', p.talla || '', p.costo, p.precio ?? '', p.precio != null ? (Number(p.precio) / (1 + Number(resumen?.iva_pct ?? 16) / 100)).toFixed(2) : '', p.existencia, p.existencia_bodega, p.merma_total, p.existencia_total, p.minimo, p.maximo, p.compra_sugerida, p.activo ? 'Si' : 'No']),
-    ];
-    const csv = filas.map((f) => f.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
-    const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `inventario-tienda-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  async function exportar() {
+    try {
+      await tiendaApi.exportarInventario(visibles.map((p) => p.id));
+    } catch {
+      avisoError('No se pudo bajar el Excel', 'Intente de nuevo en un momento.');
+    }
   }
 
   return (
@@ -130,7 +124,7 @@ export default function Productos({ atiende }) {
             ))}
           </select>
           <button type="button" onClick={exportar} className={BOTON}>
-            <Icono nombre="descarga" size={15} /> CSV
+            <Icono nombre="descarga" size={15} /> Excel
           </button>
           <button type="button" onClick={() => setContando(true)} className={BOTON}>
             <Icono nombre="codigoBarras" size={15} /> Conteo físico

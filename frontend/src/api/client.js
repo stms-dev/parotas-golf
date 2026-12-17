@@ -358,6 +358,24 @@ export const cuponerasApi = {
 
 export const tiendaApi = {
   productos: (params) => api.get('/tienda/productos', params),
+  /** Baja el inventario como Excel: solo los productos que se ven en pantalla. */
+  exportarInventario: async (ids) => {
+    const token = tokenStore.get();
+    const r = await fetch(`${BASE_URL}/tienda/productos/exportar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ ids }),
+    });
+    if (!r.ok) throw new ApiError('No se pudo generar el Excel', r.status);
+    const url = URL.createObjectURL(await r.blob());
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `inventario-tienda-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  },
   porCodigo: (codigo) => api.get(`/tienda/productos/codigo/${encodeURIComponent(codigo)}`),
   resumen: () => api.get('/tienda/resumen'),
   crear: (body, atendio) => api.post(`/tienda/productos?atendio=${encodeURIComponent(atendio)}`, body),

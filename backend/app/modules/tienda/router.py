@@ -3,6 +3,7 @@ from datetime import date
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Query, Response, status
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -56,6 +57,27 @@ def productos(
 ):
     return CatalogoTienda(db).listar(
         termino=q, categoria=categoria, por_surtir=por_surtir, inactivos=inactivos, sin_precio=sin_precio
+    )
+
+
+class ExportarInventarioIn(BaseModel):
+    """Los productos que se ven en pantalla (ya con sus filtros)."""
+
+    ids: List[int] = Field(max_length=20000)
+
+
+@router.post("/productos/exportar")
+def exportar_inventario(datos: ExportarInventarioIn, db: Session = Depends(get_db), _: User = Depends(VENDER)):
+    from app.modules.catalog.service import SettingsService
+    from app.modules.tienda.exportar import inventario_excel
+
+    quiere = set(datos.ids)
+    productos = [p for p in CatalogoTienda(db).listar(inactivos=True) if p.id in quiere]
+    contenido = inventario_excel(productos, SettingsService(db).tienda_iva_pct())
+    return Response(
+        content=contenido,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="inventario-tienda-{hoy().isoformat()}.xlsx"'},
     )
 
 
