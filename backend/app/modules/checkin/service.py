@@ -10,6 +10,7 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.shared.practica import revisar_practica_abierta
 from app.core.exceptions import BusinessRuleError, NotFoundError, ValidationError
 from app.modules.audit.service import AuditService
 from app.modules.billing.models import Payment, ReplayTicket, pagos_de_la_reserva
@@ -583,6 +584,8 @@ class CheckInService:
             if not service.is_active:
                 raise ValidationError(f"El servicio {service.name} está inactivo")
             dia = reservation.tee_slot.slot_date if reservation.tee_slot else None
+            if service.code == "PRACTICA":
+                revisar_practica_abierta(dia)
             unit_price = money(service.price_on(dia))
             line_total = money(unit_price * entry.quantity)
             self.db.add(

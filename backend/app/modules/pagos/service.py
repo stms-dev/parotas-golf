@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session
 
 from app.shared.politicas import POLITICAS
 from app.core.config import settings
+from app.shared.practica import revisar_practica_abierta
 from app.core.exceptions import BusinessRuleError, NotFoundError, ValidationError
 from app.modules.billing.models import Payment
 from app.modules.booking.models import Reservation
@@ -291,6 +292,8 @@ class ReservaPublicaService:
 
         pedida = str(modalidad or "").upper()
         practica = pedida == BookingModality.PRACTICA.value
+        if practica:
+            revisar_practica_abierta(dia)
         tope_practica = self.PAQUETES[BookingModality.PRACTICA]["maximo"]
 
         salidas = []
@@ -393,6 +396,8 @@ class ReservaPublicaService:
         salga mientras se llena el formulario, y no después de que el huésped
         ya le dio a pagar.
         """
+        if modalidad == BookingModality.PRACTICA:
+            revisar_practica_abierta(dia)
         topes = self.PAQUETES[modalidad]
         if cuantos < topes["minimo"]:
             raise BusinessRuleError(
@@ -452,6 +457,8 @@ class ReservaPublicaService:
         # Zona de práctica: un pase por jugador que la marque.
         practica = None if modalidad == BookingModality.PRACTICA else self._servicio("PRACTICA")
         pases = sum(1 for j in datos.jugadores if j.practica) if practica else 0
+        if pases:
+            revisar_practica_abierta(slot.slot_date)
         precio_practica = money(practica.price_on(slot.slot_date)) if practica else ZERO
         subtotal_practica = precio_practica * pases
 

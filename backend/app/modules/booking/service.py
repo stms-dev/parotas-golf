@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.permissions import Permission
+from app.shared.practica import revisar_practica_abierta
 from app.core.exceptions import BusinessRuleError, ConflictError, NotFoundError, ValidationError
 from app.modules.audit.service import AuditService
 from app.modules.booking.models import (
@@ -413,6 +414,7 @@ class ReservationService_:
         # La práctica no toma la salida: basta con que el horario no esté
         # bloqueado por un evento.
         if modality == BookingModality.PRACTICA:
+            revisar_practica_abierta(slot.slot_date)
             return
 
         # Los horarios ya no se abren en orden: el huésped elige el que quiera
@@ -795,6 +797,8 @@ class ReservationService_:
                 continue
             if not service.is_active:
                 raise ValidationError(f"El servicio {service.name} está inactivo")
+            if service.code == "PRACTICA":
+                revisar_practica_abierta(on_date)
             # La zona de práctica cuesta más de viernes a domingo.
             unit_price = money(service.price_on(on_date))
             line_total = money(unit_price * entry.quantity)
@@ -1608,6 +1612,8 @@ class ReservationService_:
         # La cotización tiene que dar el mismo número que la reserva, así que
         # también mira la hora para decidir si es twilight.
         on_time = slot.slot_time if slot else None
+        if data.modality == BookingModality.PRACTICA:
+            revisar_practica_abierta(on_date)
 
         detail: List[str] = []
         subtotal_green_fees = ZERO
