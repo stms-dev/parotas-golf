@@ -301,6 +301,8 @@ class ReservationOut(BaseModel):
     reposicion_folio: Optional[str] = None
     # Cuponera con la que se apartó (no la ve el hotel).
     cuponera_folio: Optional[str] = None
+    # Por qué hoyo salen (1, 10 o repartidos).
+    salida_hoyos: Optional[str] = None
 
     discount_code_applied: Optional[str]
     exchange_rate_applied: Decimal

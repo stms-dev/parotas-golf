@@ -349,6 +349,16 @@ def cuerpo_pase(reservation) -> tuple[str, str]:
         f"{L['paquete'] if practica else L['recorrido']}: {que}\n"
         f"{L['personas'] if practica else L['jugadores']}: {', '.join(jugadores)}\n\n"
     )
+    from app.modules.booking.hoyos import hoyos_de_salida
+
+    hoyos = hoyos_de_salida(reservation, idioma)
+    if hoyos:
+        texto += f"{hoyos}.\n\n"
+    bloque_hoyos = (
+        f"<p style='font-family:system-ui,sans-serif;font-size:15px;background:#fdf3d7;"
+        f"border-radius:10px;padding:12px 16px;margin:14px 0'><strong>{hoyos}</strong></p>"
+        if hoyos else ""
+    )
     if pago:
         texto += (
             f"{L['pago']}\n"
@@ -446,6 +456,7 @@ def cuerpo_pase(reservation) -> tuple[str, str]:
           {L['personas'] if practica else L['jugadores']}</th></tr>
       {filas}
     </table>
+    {bloque_hoyos}
     {acompanantes}
     {bloque_pago}
 

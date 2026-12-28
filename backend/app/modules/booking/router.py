@@ -10,6 +10,7 @@ from app.core.database import get_db
 from app.core.deps import RequirePermission, get_current_user, get_hotel_scope
 from app.core.permissions import Permission
 from app.modules.billing.models import pagos_de_la_reserva
+from app.modules.booking.hoyos import hoyos_de_salida
 from app.modules.booking.models import Reservation
 from app.modules.booking.schemas import (
     PaymentOut,
@@ -264,6 +265,7 @@ def _reservation_out(reservation: Reservation, scope: Optional[int] = None) -> R
         out.commission_rate_applied = ZERO
         out.payments = []
         out.total_paid = out.balance = ZERO
+        out.salida_hoyos = hoyos_de_salida(reservation)
         return out
 
     # Los cobros van en el detalle porque el recibo los imprime: quién pagó
@@ -275,6 +277,7 @@ def _reservation_out(reservation: Reservation, scope: Optional[int] = None) -> R
     ]
     paid, balance = _paid_and_balance(reservation)
     out.total_paid, out.balance = paid, balance
+    out.salida_hoyos = hoyos_de_salida(reservation)
     return out
 
 

@@ -116,8 +116,15 @@ def _lineas_de_reserva(r: Reservation) -> List[Dict]:
     paquete = MODALIDADES.get(modalidad, modalidad.replace("_", " ").capitalize())
     es_practica = modalidad == "PRACTICA"
 
+    from app.modules.billing.cubierto import cubierto_por_cuponera
+
+    cubierto = cubierto_por_cuponera(r)
+    canjeados = any(getattr(p, "cuponera_uso_id", None) for p in r.players)
     agrupadas: "OrderedDict[tuple, Dict]" = OrderedDict()
     for p in r.players:
+        # Apartada con cuponera y sin canjear todavía: tampoco se debe aquí.
+        if cubierto > ZERO and not canjeados:
+            continue
         # El jugador cubierto con cuponera no paga aquí: ya se cobró la cuponera.
         if getattr(p, "cuponera_uso_id", None):
             continue
@@ -153,7 +160,7 @@ def _lineas_de_reserva(r: Reservation) -> List[Dict]:
     # El total de la reserva puede ser menor que la suma de los renglones
     # (código de descuento, PGA): esa diferencia es descuento.
     suma = sum((ln["total"] for ln in lineas), ZERO)
-    debido = money(r.total or 0)
+    debido = money(money(r.total or 0) - cubierto)
     if lineas and suma - debido > CENTAVO:
         extra = suma - debido
         lineas[0]["total"] -= extra

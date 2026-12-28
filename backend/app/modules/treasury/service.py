@@ -273,7 +273,9 @@ class SettlementService:
             raise NotFoundError(f"Hotel {hotel_id} no encontrado")
 
         reservations = self._reservations_in_period(hotel_id, start, end)
-        gross = money(sum((money(r.total) for r in reservations), start=ZERO))
+        from app.modules.billing.cubierto import venta_de
+
+        gross = money(sum((venta_de(r) for r in reservations), start=ZERO))
         pga = money(sum((money(r.pga_discount_amount) for r in reservations), start=ZERO))
 
         # Cada reserva aporta su propia comisión congelada. La comisión va

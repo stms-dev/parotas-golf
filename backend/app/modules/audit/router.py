@@ -120,6 +120,8 @@ def dashboard(
         stmt = stmt.where(Reservation.hotel_id == scope)
     reservations = list(db.execute(stmt).scalars().unique().all())
 
+    from app.modules.billing.cubierto import es_cobro_en_dinero, venta_de
+
     counts = {status: 0 for status in ReservationStatus}
     gross = collected = ZERO
     players_scheduled = players_on_course = 0
@@ -131,9 +133,9 @@ def dashboard(
         if reservation.status in (ReservationStatus.CANCELADA, ReservationStatus.NO_SHOW):
             continue
 
-        gross += money(reservation.total)
+        gross += venta_de(reservation)
         collected += money(
-            sum((p.neto_mxn for p in pagos_de_la_reserva(reservation)), start=ZERO)
+            sum((p.neto_mxn for p in pagos_de_la_reserva(reservation) if es_cobro_en_dinero(p)), start=ZERO)
         )
         players_scheduled += len(reservation.players)
         if reservation.status == ReservationStatus.EN_JUEGO:

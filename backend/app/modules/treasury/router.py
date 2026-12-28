@@ -277,6 +277,8 @@ def finance_summary(
     db: Session = Depends(get_db),
     _: User = Depends(RequirePermission(Permission.FINANCE_VIEW_GLOBAL)),
 ):
+    from app.modules.billing.cubierto import es_cobro_en_dinero, venta_de
+
     end = end or date.today()
     start = start or (end - timedelta(days=30))
 
@@ -293,7 +295,7 @@ def finance_summary(
 
     replays = [t for r in reservations for t in r.replays]
     replays_total = money(sum((money(t.total) for t in replays), start=ZERO))
-    gross = money(sum((money(r.total) for r in reservations), start=ZERO) + replays_total)
+    gross = money(sum((venta_de(r) for r in reservations), start=ZERO) + replays_total)
     services = money(sum((money(r.subtotal_services) for r in reservations), start=ZERO))
     pga = money(sum((money(r.pga_discount_amount) for r in reservations), start=ZERO))
 
@@ -301,7 +303,7 @@ def finance_summary(
     collected = ZERO
     for reservation in reservations:
         collected += money(
-            sum((p.neto_mxn for p in reservation.payments if not p.is_voided), start=ZERO)
+            sum((p.neto_mxn for p in reservation.payments if es_cobro_en_dinero(p)), start=ZERO)
         )
     collected = money(collected)
 

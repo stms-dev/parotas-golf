@@ -375,6 +375,7 @@ export default function ReservationDetailPage() {
         <dl className="grid gap-4 text-body-lg sm:grid-cols-2 lg:grid-cols-4">
           {[
             ['Nombre', reservation.holder_name],
+            ...(reservation.salida_hoyos ? [['Salida', reservation.salida_hoyos]] : []),
             ['Correo', reservation.holder_email],
             ['Teléfono', reservation.holder_phone || '—'],
             ['Habitación', reservation.holder_room || '—'],
