@@ -18,7 +18,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
-import { bookingApi, catalogApi } from '../api/client';
+import { bookingApi, catalogApi, cuponerasApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { EVENTOS, useRealtimeEvent } from '../context/RealtimeContext';
 import { Alert, Field, Input, Select, Spinner } from '../components/ui';
@@ -71,6 +71,19 @@ const PAQUETES = [
     max: 8,
   },
 ];
+
+// Cuarta opción, solo para quien gestiona cuponeras. En el sistema se guarda
+// como partida abierta ligada al folio; puede usar horarios bloqueados a mano.
+const PAQUETE_CUPONERA = {
+  value: 'CUPONERA',
+  nombre: 'Cuponera',
+  etiqueta: 'Sin cobro',
+  icono: 'groups',
+  detalle:
+    'Aparta lugar con el folio de la cuponera, también en horarios bloqueados. Los pases se descuentan en recepción.',
+  min: 1,
+  max: 4,
+};
 
 /**
  * Validación de los datos de contacto.
@@ -180,12 +193,17 @@ export default function NewReservationPage() {
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  const paquete = PAQUETES.find((p) => p.value === form.modality);
+  const puedeCuponera = !isHotel && !isRecepcion && can('cuponera:gestionar');
+  const paquetes = puedeCuponera ? [...PAQUETES, PAQUETE_CUPONERA] : PAQUETES;
+  const esCuponera = form.modality === 'CUPONERA';
+  const paquete = paquetes.find((p) => p.value === form.modality);
   // En una partida abierta con lugares ya tomados, el tope es lo que queda de
   // la salida: titular + los que alcancen, nunca más que el cupo de cuatro.
   const salidaElegida = slots.find((s) => s.id === form.tee_slot_id);
   const lugaresLibres =
-    form.modality === 'PARTIDA_ABIERTA' && salidaElegida?.status === 'ABIERTA'
+    salidaElegida &&
+    (form.modality === 'CUPONERA' ||
+      (form.modality === 'PARTIDA_ABIERTA' && salidaElegida.status === 'ABIERTA'))
       ? Number(salidaElegida.capacity) - Number(salidaElegida.occupied)
       : null;
   const topeJugadores =
@@ -277,6 +295,11 @@ export default function NewReservationPage() {
     // Cualquier horario libre se puede tomar: ya no se abren en orden. Lo que
     // cierra una salida es que esté llena, bloqueada, o que su hora pasó.
     if (slot.expirada) return false;
+    if (form.modality === 'CUPONERA') {
+      // Los bloqueados a mano sí; los de un evento no.
+      if (slot.status === 'BLOQUEADO') return !slot.event_id && slot.occupied < slot.capacity;
+      return slot.status !== 'OCUPADO';
+    }
     // La práctica no toma la salida: cualquier hora no bloqueada sirve de llegada.
     if (form.modality === 'PRACTICA') return slot.status !== 'BLOQUEADO';
     if (slot.status === 'BLOQUEADO' || slot.status === 'OCUPADO') return false;
@@ -300,11 +323,7 @@ export default function NewReservationPage() {
     setForm((prev) => {
       const elegida = slots.find((s) => s.id === prev.tee_slot_id);
       if (!elegida) return prev;
-      const compatible =
-        (form.modality === 'PRACTICA' && elegida.status !== 'BLOQUEADO') ||
-        elegida.status === 'DISPONIBLE' ||
-        (elegida.status === 'ABIERTA' && form.modality === 'PARTIDA_ABIERTA');
-      return compatible ? prev : { ...prev, tee_slot_id: null };
+      return admite(elegida) ? prev : { ...prev, tee_slot_id: null };
     });
   }, [form.modality, topeJugadores]);
 
@@ -326,7 +345,8 @@ export default function NewReservationPage() {
   })();
 
   // El precio depende del día de la salida: de viernes a domingo es más caro.
-  function precioDe(modalidad, categoria = 'ADULTO', hoyos = form.holes) {
+  function precioDe(modalidadPedida, categoria = 'ADULTO', hoyos = form.holes) {
+    const modalidad = modalidadPedida === 'CUPONERA' ? 'PARTIDA_ABIERTA' : modalidadPedida;
     if (modalidad === 'PRACTICA') {
       if (!servicioPractica) return null;
       return Number(
@@ -426,6 +446,19 @@ export default function NewReservationPage() {
     };
   }, [form.holder_name]);
 
+  /** Con el folio se pone como titular al dueño de la cuponera (editable). */
+  async function traerTitular() {
+    const folio = form.cuponera_folio.trim();
+    if (!folio) return;
+    try {
+      const c = await cuponerasApi.porCodigo(folio);
+      setForm((prev) => ({ ...prev, holder_name: c.titular_nombre }));
+      setError(null);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   function elegirTitular(nombre) {
     const previo = titulares.find((t) => t.nombre === nombre);
     setForm((prev) => ({
@@ -482,6 +515,7 @@ export default function NewReservationPage() {
 
   const listo =
     form.tee_slot_id &&
+    (!esCuponera || form.cuponera_folio.trim()) &&
     form.booked_by_name.trim().length >= 3 &&
     form.holder_name.trim().length >= 3 &&
     !fallaCorreo &&
@@ -524,11 +558,11 @@ export default function NewReservationPage() {
       }
       const creada = await bookingApi.create({
         tee_slot_id: form.tee_slot_id,
-        modality: form.modality,
+        modality: esCuponera ? 'PARTIDA_ABIERTA' : form.modality,
         holes: Number(form.holes),
         hotel_id: isHotel ? undefined : form.hotel_id,
         booked_by_name: form.booked_by_name.trim(),
-        cuponera_folio: can('cuponera:gestionar') && !esPractica && form.cuponera_folio.trim()
+        cuponera_folio: esCuponera
           ? form.cuponera_folio.trim().toUpperCase()
           : undefined,
         holder_name: form.holder_name.trim(),
@@ -648,10 +682,10 @@ export default function NewReservationPage() {
         <div className="space-y-5 xl:col-span-8">
           {/* =========================== 1. Paquete, recorrido y caddie === */}
           <Bloque numero="1" titulo="Paquete y recorrido" nota="Selección requerida">
-            <div className="grid gap-3 md:grid-cols-3">
-              {PAQUETES.map((item) => {
+            <div className={`grid gap-3 ${puedeCuponera ? 'md:grid-cols-2 2xl:grid-cols-4' : 'md:grid-cols-3'}`}>
+              {paquetes.map((item) => {
                 const on = form.modality === item.value;
-                const precio = precioDe(item.value);
+                const precio = item.value === 'CUPONERA' ? null : precioDe(item.value);
                 // El campo puede cerrar la partida abierta por día completo,
                 // cuando no quiere andar armando grupos revueltos.
                 const apagado =
@@ -794,15 +828,17 @@ export default function NewReservationPage() {
                 </div>
               )}
 
-              {!isHotel && !isRecepcion && !esPractica && can('cuponera:gestionar') && (
+              {esCuponera && (
                 <div className="min-w-[220px]">
                   <Field
-                    label="Cuponera (opcional)"
-                    hint="Aparta el horario. Los pases se descuentan en recepción cuando lleguen."
+                    label="Folio de la cuponera"
+                    required
+                    hint="El titular se llena solo."
                   >
                     <Input
                       value={form.cuponera_folio}
                       onChange={(e) => setForm({ ...form, cuponera_folio: e.target.value.toUpperCase() })}
+                      onBlur={traerTitular}
                       placeholder="CUP-0001"
                       className="font-mono"
                     />
@@ -965,7 +1001,10 @@ export default function NewReservationPage() {
 
                 let etiqueta = 'Ocupado';
                 if (on) etiqueta = 'Seleccionado';
-                else if (slot.cerrada_por === 'bloqueada') etiqueta = 'Bloqueado';
+                else if (slot.cerrada_por === 'bloqueada') {
+                  etiqueta = esCuponera && libre ? 'Bloqueado · solo cuponeras' : 'Bloqueado';
+                  if (puedeCuponera && slot.occupied > 0) etiqueta += ` ${slot.occupied}/${slot.capacity}`;
+                }
                 else if (slot.cerrada_por === 'vencida') etiqueta = 'Horario cerrado';
                 else if (slot.cerrada_por === 'carritos') etiqueta = 'Sin carritos';
                 // Una partida abierta que el campo ya cerró: sobran lugares,
@@ -982,7 +1021,13 @@ export default function NewReservationPage() {
                     disabled={!libre}
                     onClick={() => setForm({ ...form, tee_slot_id: slot.id })}
                     className={`horario ${
-                      on ? 'horario-seleccionado' : libre ? 'horario-disponible' : 'horario-ocupado'
+                      on
+                        ? 'horario-seleccionado'
+                        : libre && slot.status === 'BLOQUEADO' && esCuponera
+                          ? '!border-amber-500 !bg-amber-100'
+                          : libre
+                            ? 'horario-disponible'
+                            : 'horario-ocupado'
                     }`}
                   >
                     <span className="flex w-full items-center justify-between">
@@ -1000,7 +1045,11 @@ export default function NewReservationPage() {
                     {slot.cerrada_por !== 'vencida' && (
                       <span
                         className={`text-label-sm font-bold uppercase tracking-wider ${
-                          on ? 'text-secondary-fixed' : libre ? 'text-estado-ok-text' : 'text-outline'
+                          on
+                            ? 'text-secondary-fixed'
+                            : libre && slot.status === 'BLOQUEADO' && esCuponera
+                              ? 'text-amber-800'
+                              : libre ? 'text-estado-ok-text' : 'text-outline'
                         }`}
                       >
                         {etiqueta}
@@ -1508,6 +1557,11 @@ export default function NewReservationPage() {
                 <p className="text-label-sm uppercase tracking-wider text-secondary">
                   Total de la solicitud
                 </p>
+                {esCuponera && (
+                  <p className="text-label-sm text-amber-800">
+                    No se cobra ahora: se paga con los pases al llegar.
+                  </p>
+                )}
                 <div className="mt-1 flex items-end justify-between gap-3">
                   {/* Se dice qué precio aplica: el mismo paquete cuesta más de
                       viernes a domingo, y el hotel tiene que poder explicarlo. */}

@@ -229,6 +229,14 @@ export default function Reservar({ campo, llegada, onLimpiarLlegada }) {
     }
   }, [dia, paquete, fecha, idioma]);
 
+  // Hay fechas en que el sitio no vende grupos: se pasa a partida abierta.
+  useEffect(() => {
+    if (dia && dia.admite_grupo === false && paquete === 'GRUPO') {
+      setPaquete('PARTIDA_ABIERTA');
+      setAviso(t('reservar.sinGrupo', { dia: diaEnPalabras(fecha, idioma) }));
+    }
+  }, [dia, paquete, fecha, idioma]);
+
   // Si el paquete nuevo pide más gente de la que hay capturada, se completan
   // los renglones; si admite menos, se recortan los de atrás.
   useEffect(() => {
@@ -517,8 +525,10 @@ export default function Reservar({ campo, llegada, onLimpiarLlegada }) {
             <div className="grid gap-2.5 sm:grid-cols-3">
               {PAQUETES.map((p) => {
                 const puesto = paquete === p.modalidad;
+                const sinGrupo = p.modalidad === 'GRUPO' && dia?.admite_grupo === false;
                 const apagado =
-                  p.modalidad === 'PARTIDA_ABIERTA' && dia && !dia.admite_partida_abierta;
+                  sinGrupo ||
+                  (p.modalidad === 'PARTIDA_ABIERTA' && dia && !dia.admite_partida_abierta);
                 const limites =
                   paquetes.find((x) => x.modalidad === p.modalidad) || p;
                 return (
@@ -527,7 +537,7 @@ export default function Reservar({ campo, llegada, onLimpiarLlegada }) {
                     onClick={() => !apagado && setPaquete(p.modalidad)}
                     disabled={apagado}
                     aria-pressed={puesto}
-                    title={apagado ? t('paquete.noAbiertas') : undefined}
+                    title={apagado ? t(sinGrupo ? 'paquete.noGrupo' : 'paquete.noAbiertas') : undefined}
                     className={`flex flex-col rounded-sm border p-3.5 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brote ${
                       apagado
                         ? 'cursor-not-allowed border-arena/10 opacity-45'

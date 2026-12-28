@@ -130,6 +130,7 @@ class DisponibilidadOut(BaseModel):
     fecha: date
     dia_cerrado: bool = False
     admite_partida_abierta: bool = True
+    admite_grupo: bool = True
     cierre_de_campo: Optional[time] = None
     twilight_desde: Optional[time] = None
     salidas: List[SalidaOut] = []

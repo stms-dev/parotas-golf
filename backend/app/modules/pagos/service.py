@@ -35,7 +35,7 @@ from sqlalchemy.orm import Session
 
 from app.shared.politicas import POLITICAS
 from app.core.config import settings
-from app.shared.practica import revisar_practica_abierta
+from app.shared.practica import grupo_web_cerrado, revisar_grupo_web, revisar_practica_abierta
 from app.core.exceptions import BusinessRuleError, NotFoundError, ValidationError
 from app.modules.billing.models import Payment
 from app.modules.booking.models import Reservation
@@ -308,7 +308,9 @@ class ReservaPublicaService:
             # esté bloqueada por un evento sirve como hora de llegada.
             from app.shared.enums import SlotStatus
 
-            if practica:
+            if slot.status == SlotStatus.BLOQUEADO:
+                libres = 0
+            elif practica:
                 libres = 0 if slot.status == SlotStatus.BLOQUEADO else tope_practica
             elif pedida == BookingModality.GRUPO.value:
                 # Un grupo toma la salida completa: solo sirve una salida sin
@@ -316,6 +318,7 @@ class ReservaPublicaService:
                 libres = (
                     self.PAQUETES[BookingModality.GRUPO]["maximo"]
                     if slot.status == SlotStatus.DISPONIBLE and not slot.open_closed
+                    and not grupo_web_cerrado(dia)
                     else 0
                 )
             elif pedida == BookingModality.PARTIDA_ABIERTA.value:
@@ -344,6 +347,7 @@ class ReservaPublicaService:
             "fecha": dia,
             "dia_cerrado": cerrado,
             "admite_partida_abierta": admite_abiertas,
+            "admite_grupo": not grupo_web_cerrado(dia),
             "cierre_de_campo": self.ajustes.cierre_de_campo(),
             "twilight_desde": twilight,
             "salidas": salidas,
@@ -398,6 +402,8 @@ class ReservaPublicaService:
         """
         if modalidad == BookingModality.PRACTICA:
             revisar_practica_abierta(dia)
+        if modalidad == BookingModality.GRUPO:
+            revisar_grupo_web(dia)
         topes = self.PAQUETES[modalidad]
         if cuantos < topes["minimo"]:
             raise BusinessRuleError(
@@ -556,6 +562,8 @@ class ReservaPublicaService:
         slot = self.disponibilidad.slots.get(datos.tee_slot_id)
         if slot is None:
             raise NotFoundError("Esa salida no existe")
+        if modalidad == BookingModality.GRUPO:
+            revisar_grupo_web(slot.slot_date)
         for j in datos.jugadores:
             self._tarifa(
                 modalidad=modalidad,

@@ -273,6 +273,8 @@ export const TEXTOS = {
     'paquete.PARTIDA_ABIERTA': 'Partida Abierta',
     'paquete.PARTIDA_ABIERTA.detalle':
       'Para quien reserva solo o con pocas personas: se le empareja con otros jugadores hasta completar cuatro, aunque se hospeden en hoteles distintos.',
+    'paquete.noGrupo': 'Ese día solo se reserva en partida abierta.',
+    'reservar.sinGrupo': 'El {dia} solo se reserva en partida abierta.',
     'paquete.noAbiertas': 'Ese día el campo no está armando partidas abiertas.',
     'paquete.PRACTICA': 'Práctica',
     'paquete.PRACTICA.detalle':
@@ -532,6 +534,8 @@ export const TEXTOS = {
     'paquete.PARTIDA_ABIERTA': 'Open group',
     'paquete.PARTIDA_ABIERTA.detalle':
       'For guests booking alone or in small numbers: you are matched with other players until the group reaches four, even if they stay at different hotels.',
+    'paquete.noGrupo': 'Only open groups can be booked that day.',
+    'reservar.sinGrupo': 'Only open groups can be booked on {dia}.',
     'paquete.noAbiertas': 'The course is not making up open groups that day.',
     'paquete.PRACTICA': 'Practice',
     'paquete.PRACTICA.detalle':

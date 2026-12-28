@@ -391,7 +391,8 @@ class ReservationService_:
         return money(plan.price), categoria
 
     def _assert_slot_available(
-        self, slot: TeeSlot, players: int, modality: BookingModality
+        self, slot: TeeSlot, players: int, modality: BookingModality,
+        *, cuponera: bool = False,
     ) -> None:
         """Verifica que la salida se pueda tomar. Se llama ANTES de crear nada.
 
@@ -405,6 +406,18 @@ class ReservationService_:
         conocen. La única excepción es la partida abierta, que comparte salida
         solo con otras partidas abiertas hasta completar los cuatro jugadores.
         """
+        # Una cuponera (operaciones / administración) sí puede apartar en un
+        # horario bloqueado a mano; el horario sigue bloqueado para los demás.
+        # Los bloqueos de un evento no se saltan.
+        if slot.status == SlotStatus.BLOQUEADO and cuponera and slot.event_id is None:
+            van = self.repo.count_active_in_slot(slot.id)
+            if van + players > slot.capacity:
+                raise BusinessRuleError(
+                    f"En las {slot.slot_time.strftime('%H:%M')} solo quedan "
+                    f"{max(slot.capacity - van, 0)} lugar(es) y se piden {players}"
+                )
+            return
+
         if slot.status == SlotStatus.BLOQUEADO:
             raise BusinessRuleError(
                 f"La salida de las {slot.slot_time.strftime('%H:%M')} está bloqueada"
@@ -463,6 +476,8 @@ class ReservationService_:
         Siempre se deriva de los datos, nunca se ajusta a mano.
         """
         if slot.status == SlotStatus.BLOQUEADO:
+            # Sigue bloqueada, pero se cuenta quién la tiene apartada.
+            slot.occupied = self.repo.count_active_in_slot(slot.id)
             return
 
         # Una salida que tomó un replay sigue ocupada por él.
@@ -584,7 +599,16 @@ class ReservationService_:
             raise ValidationError("Solo puede haber un titular en la reserva")
 
         # La salida se valida ANTES de escribir nada.
-        self._assert_slot_available(slot, len(data.players), data.modality)
+        from app.core.permissions import Permission, role_has_permission
+
+        con_cuponera = bool(
+            data.cuponera_folio and data.cuponera_folio.strip()
+            and data.modality != BookingModality.PRACTICA
+            and role_has_permission(actor.role, Permission.CUPONERA_GESTIONAR)
+        )
+        self._assert_slot_available(
+            slot, len(data.players), data.modality, cuponera=con_cuponera
+        )
 
         # Cuponera: solo Operación y Administración la usan para apartar el
         # horario. Los pases no se tocan aquí, se descuentan en recepción.
