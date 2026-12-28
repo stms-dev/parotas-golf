@@ -154,7 +154,8 @@ def _pago_en_linea(reservation, idioma: str = "es"):
     from app.modules.billing.models import pagos_de_la_reserva
     from app.shared.money import ZERO, money
 
-    pagos = pagos_de_la_reserva(reservation)
+    # Los pases de cuponera no son un pago que anunciar.
+    pagos = [p for p in pagos_de_la_reserva(reservation) if p.method != "CUPONERA"]
     if not pagos:
         return None
     pagado = money(sum((p.neto_mxn for p in pagos), start=ZERO))
@@ -327,7 +328,16 @@ def cuerpo_pase(reservation) -> tuple[str, str]:
     from app.shared.money import money
 
     idioma = _idioma_de(reservation)
-    L = _PASE[idioma]
+    L = dict(_PASE[idioma])
+    # Con cuponera los pases ya están pagados: no se pide ni se anuncia cobro.
+    if reservation.cuponera_id or any(p.cuponera_uso_id for p in reservation.players):
+        extras = any(s.quantity > 0 for s in reservation.services)
+        if idioma == "en":
+            L["cobro"] = "Your green fee is covered by your coupon book; passes are redeemed at the front desk." + (
+                " Extras are paid at the front desk." if extras else "")
+        else:
+            L["cobro"] = "Su Green Fee va con cuponera; los pases se descuentan en recepción." + (
+                " Los extras se pagan en recepción." if extras else "")
     cuando = _fecha_y_hora(reservation, idioma)
     jugadores = [
         p.full_name + (f" ({m})" if (m := _mano_bastones(p, idioma)) else "")

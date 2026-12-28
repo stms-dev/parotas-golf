@@ -305,7 +305,22 @@ def finance_summary(
         collected += money(
             sum((p.neto_mxn for p in reservation.payments if es_cobro_en_dinero(p)), start=ZERO)
         )
-    collected = money(collected)
+    # La cuponera se vende una sola vez: entra completa el día de su pago.
+    from app.modules.cuponeras.models import Cuponera
+    from app.modules.treasury.ventas import _fecha_local
+
+    cuponeras = [
+        c for c in db.execute(
+            select(Cuponera).where(
+                Cuponera.pago_estado == "PAGADA", Cuponera.cancelada.is_(False),
+                Cuponera.pagada_en.is_not(None),
+            )
+        ).scalars()
+        if start <= _fecha_local(c.pagada_en) <= end
+    ]
+    cuponeras_total = money(sum((money(c.precio_total) for c in cuponeras), start=ZERO))
+    gross = money(gross + cuponeras_total)
+    collected = money(collected + cuponeras_total)
 
     duraciones = [
         (r.completed_at - r.round_started_at).total_seconds() / 60
@@ -337,6 +352,8 @@ def finance_summary(
         net_course=money(gross - commissions),
         replays_total=replays_total,
         replays_count=len(replays),
+        cuponeras_total=cuponeras_total,
+        cuponeras_count=len(cuponeras),
         avg_round_minutes=round(sum(duraciones) / len(duraciones)) if duraciones else None,
         rounds_measured=len(duraciones),
         by_hotel=by_hotel,

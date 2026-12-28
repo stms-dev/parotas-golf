@@ -111,6 +111,10 @@ class FinanceSummary(BaseModel):
     # no a la de ningún hotel, así que no generan comisión.
     replays_total: Decimal = Decimal("0.00")
     replays_count: int = 0
+    # Cuponeras vendidas: cuentan el día que se confirmó su pago. Usar los pases
+    # después no vuelve a sumar.
+    cuponeras_total: Decimal = Decimal("0.00")
+    cuponeras_count: int = 0
     # Duración promedio de una partida en el periodo, del pago al cierre.
     avg_round_minutes: Optional[int] = None
     rounds_measured: int = 0

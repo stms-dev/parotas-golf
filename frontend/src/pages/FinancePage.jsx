@@ -263,6 +263,10 @@ export default function FinancePage() {
             Number(resumen.replays_total) > 0
               ? ` + ${plural(resumen.replays_count, 'replay', 'replays')} (${mxn(resumen.replays_total)})`
               : ''
+          }${
+            Number(resumen.cuponeras_total) > 0
+              ? ` + ${plural(resumen.cuponeras_count, 'cuponera', 'cuponeras')} (${mxn(resumen.cuponeras_total)})`
+              : ''
           } · ${etiquetaPeriodo}`}
           icono="pago"
         />
@@ -992,6 +996,7 @@ async function exportarInforme(resumen, beneficios, start, end) {
         ['Pendiente de cobro', resumen.pending_collection],
         ['Servicios', resumen.services_total],
         ['Replays (sin comisión)', resumen.replays_total],
+        ['Cuponeras vendidas', resumen.cuponeras_total],
         ['Descuentos PGA', resumen.pga_discounts],
         ['Comisión a hoteles', resumen.hotel_commissions],
         ['Ingreso neto del campo', resumen.net_course],

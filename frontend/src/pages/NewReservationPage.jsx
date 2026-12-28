@@ -415,8 +415,8 @@ export default function NewReservationPage() {
   const menores = jugadores.filter(esMenor);
   const locales = adultos.filter((p) => p.is_local && localAplica);
 
-  const subtotalAdultos = adultos.reduce((suma, p) => suma + (precioJugador(p) || 0), 0);
-  const subtotalMenores = (precioInfantil || 0) * menores.length;
+  const subtotalAdultos = esCuponera ? 0 : adultos.reduce((suma, p) => suma + (precioJugador(p) || 0), 0);
+  const subtotalMenores = esCuponera ? 0 : (precioInfantil || 0) * menores.length;
 
   // Bastones: uno por jugador que pidió set, con su orientación.
   const diestros = jugadores.filter((p) => p.club_hand === 'DIESTRO').length;
@@ -1562,7 +1562,7 @@ export default function NewReservationPage() {
                 </p>
                 {esCuponera && (
                   <p className="text-label-sm text-amber-800">
-                    No se cobra ahora: se paga con los pases al llegar.
+                    No se cobra: los pases ya están pagados y solo se descuentan.
                   </p>
                 )}
                 <div className="mt-1 flex items-end justify-between gap-3">

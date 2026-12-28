@@ -268,7 +268,7 @@ export default function ReservationDetailPage() {
           label="Saldo"
           value={mxn(v.balance)}
           tone={Number(v.balance) > 0 ? 'alert' : 'default'}
-          hint={`Pagado ${mxn(v.total_paid)}`}
+          hint={v === reservation ? `Pagado ${mxn(v.total_paid)}` : 'Con cuponera'}
         />
       </div>
 

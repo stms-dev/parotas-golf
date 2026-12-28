@@ -383,7 +383,9 @@ export default function CheckInPage() {
         ? {
             titulo: 'Registrar llegada',
             texto:
-              `La reserva <b>#${reservation.folio}</b> ya está pagada (${mxn(yaPagado)}).` +
+              (conCuponera
+                ? `La reserva <b>#${reservation.folio}</b> va con cuponera.`
+                : `La reserva <b>#${reservation.folio}</b> ya está pagada (${mxn(yaPagado)}).`) +
               `<br>Se registrará su llegada y ${
                 esPractica ? 'pasarán a la zona de práctica' : 'la partida quedará en juego'
               }.`,
@@ -765,6 +767,8 @@ export default function CheckInPage() {
   const cobroExacto = diferencia === 0;
   const conTarjeta = lineasDePago.some((p) => p.method === 'TARJETA');
   const cobroValido = porCobrar > 0 && faltante === 0 && !excedeSinEfectivo && (!conTarjeta || Boolean(tipoTarjeta));
+  /** Con cuponera los pases ya están pagados: los textos no hablan de cobro. */
+  const conCuponera = Number(reservation?.cubierto_cuponera || 0) > 0;
   /** Ya no hay nada que cobrar: la partida quedó saldada. */
   const saldada = bloqueada || (porCobrar === 0 && Number(reservation?.total_paid || 0) > 0);
   const mostrarCobro = enReplay || !saldada;
@@ -1018,7 +1022,7 @@ export default function CheckInPage() {
                     {n === 4 && reservation.status === 'COMPLETADA'
                       ? 'Finalizado'
                       : n === 1 && esperaLlegada
-                        ? 'Pagado · en espera de llegada'
+                        ? (conCuponera ? 'Con cuponera · en espera de llegada' : 'Pagado · en espera de llegada')
                         : n === 3 && esPractica
                           ? 'En práctica'
                           : texto}
@@ -1185,6 +1189,11 @@ export default function CheckInPage() {
                       <p className="text-label-md uppercase tracking-wider text-primary">
                         Cuponera{reservation.cuponera_folio ? ` · apartada con ${reservation.cuponera_folio}` : ''}
                       </p>
+                      {reservation.cuponera_folio && (
+                        <p className="mt-1 text-body-md text-on-surface-variant">
+                          Los pases ya están pagados: no se cobra el Green Fee. Use «Cubrir» para descontarlos.
+                        </p>
+                      )}
                       <form onSubmit={buscarCuponera} className="mt-2 flex flex-wrap items-center gap-2">
                         <input
                           value={cupFolio}
@@ -1658,7 +1667,9 @@ export default function CheckInPage() {
                         que hay que teclear. */}
                     {!saldada && porCobrar > 0 ? (
                       <p className="mt-2 flex flex-wrap items-baseline justify-between gap-2 border-t border-white/10 pt-2 font-mono text-body-lg text-secondary-fixed">
-                        <span>Por cobrar ahora: {mxn(porCobrar)}</span>
+                        <span>
+                          {reservation.cuponera_folio && !conPase ? 'Por cubrir con cuponera' : 'Por cobrar ahora'}: {mxn(porCobrar)}
+                        </span>
                         {tasa > 0 && <span className="text-primary-fixed">≈ {usd(porCobrar / tasa)}</span>}
                       </p>
                     ) : (
@@ -1784,7 +1795,7 @@ export default function CheckInPage() {
                       Pagada · juega el {fechaCorta(reservation.slot_date)}
                     </p>
                     <p className="text-body-lg text-on-surface-variant">
-                      Ya se pagaron {mxn(yaPagado)}. La llegada se registra el día de juego.
+                      {conCuponera ? 'Los pases ya están pagados.' : `Ya se pagaron ${mxn(yaPagado)}.`} La llegada se registra el día de juego.
                     </p>
                   </div>
                 ) : !mostrarCobro && esperaLlegada ? (
@@ -1792,10 +1803,10 @@ export default function CheckInPage() {
                   <div className="rounded-lg border border-estado-pend-border bg-estado-pend-bg p-5 text-center shadow-card">
                     <Icono nombre="historial" size={26} className="mx-auto text-estado-pend-text" />
                     <p className="mt-1.5 font-serif text-headline-lg text-estado-pend-text">
-                      Pagado · en espera de llegada
+                      {conCuponera ? 'Con cuponera · en espera de llegada' : 'Pagado · en espera de llegada'}
                     </p>
                     <p className="text-body-lg text-on-surface-variant">
-                      Ya se pagaron {mxn(yaPagado)}. Marque quién llegó y registre la llegada
+                      {conCuponera ? 'Los pases ya están pagados.' : `Ya se pagaron ${mxn(yaPagado)}.`} Marque quién llegó y registre la llegada
                       {esPractica ? ' para pasar a la zona de práctica.' : ' para que la partida quede en juego.'}{' '}
                       Si piden algo más (bastones, etc.), agréguelo en servicios y se cobra aquí.
                     </p>
@@ -1816,10 +1827,10 @@ export default function CheckInPage() {
                     <p className="mt-1.5 font-serif text-headline-lg text-estado-ok-text">
                       {reservation.status === 'COMPLETADA'
                         ? esPractica ? 'Práctica finalizada' : 'Partida finalizada'
-                        : esPractica ? 'Pagado · en práctica' : 'Partida pagada · en juego'}
+                        : esPractica ? 'Pagado · en práctica' : conCuponera ? 'En juego' : 'Partida pagada · en juego'}
                     </p>
                     <p className="text-body-lg text-on-surface-variant">
-                      Se cobraron {mxn(yaPagado)}.{' '}
+                      {conCuponera && !yaPagado ? 'Entró con cuponera.' : `Se cobraron ${mxn(yaPagado)}.`}{' '}
                       {reservation.status === 'COMPLETADA'
                         ? 'La cuenta está cerrada.'
                         : esPractica
