@@ -368,10 +368,11 @@ export default function NewReservationPage() {
   const acompanante = servicio('ACOMPANANTE');
   const practica = servicio('PRACTICA');
 
-  const precioAdulto = precioDe(form.modality);
-  const precioInfantil = precioDe(form.modality, 'INFANTIL');
+  // Con cuponera no se cobra: todos los precios de juego van en cero.
+  const precioAdulto = esCuponera ? 0 : precioDe(form.modality);
+  const precioInfantil = esCuponera ? 0 : precioDe(form.modality, 'INFANTIL');
   // Si ese día/recorrido no tiene tarifa de local, sale igual que adulto.
-  const precioLocal = precioDe(form.modality, 'LOCAL');
+  const precioLocal = esCuponera ? 0 : precioDe(form.modality, 'LOCAL');
   const localAplica = precioLocal != null && precioLocal !== precioAdulto;
   const esPractica = form.modality === 'PRACTICA';
   const precioJugador = (p) =>
@@ -1831,7 +1832,7 @@ function FilaResumen({ numero, nombre, rol, tonoRol, detalle, monto }) {
         <span className="block text-body-md text-outline">{detalle}</span>
       </span>
       <span className="shrink-0 rounded bg-estado-ok-bg px-2.5 py-1 font-mono text-label-md text-estado-ok-text">
-        {monto} GF
+        {monto === '$0.00' ? 'Cuponera' : `${monto} GF`}
       </span>
     </div>
   );
@@ -1872,7 +1873,7 @@ function JugadorFila({
           {menor ? 'Junior' : player.is_local && !soloPractica ? 'Local' : 'Adulto'}
         </span>
         <span className="whitespace-nowrap rounded bg-estado-ok-bg px-2 py-0.5 font-mono text-label-md text-estado-ok-text">
-          {mxn(precio || 0)}
+          {precio === 0 ? 'Cuponera' : mxn(precio || 0)}
         </span>
         {puedeQuitar && (
           <button
