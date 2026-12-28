@@ -80,9 +80,9 @@ const PAQUETE_CUPONERA = {
   etiqueta: 'Sin cobro',
   icono: 'groups',
   detalle:
-    'Aparta lugar con el folio de la cuponera, también en horarios bloqueados. Los pases se descuentan en recepción.',
+    'Aparta lugar con el folio de la cuponera, también en horarios llenos o bloqueados. Los pases se descuentan en recepción.',
   min: 1,
-  max: 4,
+  max: 10,
 };
 
 /**
@@ -204,7 +204,8 @@ export default function NewReservationPage() {
     salidaElegida &&
     (form.modality === 'CUPONERA' ||
       (form.modality === 'PARTIDA_ABIERTA' && salidaElegida.status === 'ABIERTA'))
-      ? Number(salidaElegida.capacity) - Number(salidaElegida.occupied)
+      ? (form.modality === 'CUPONERA' ? 10 : Number(salidaElegida.capacity)) -
+        Number(salidaElegida.occupied)
       : null;
   const topeJugadores =
     lugaresLibres != null && lugaresLibres > 0
@@ -296,9 +297,9 @@ export default function NewReservationPage() {
     // cierra una salida es que esté llena, bloqueada, o que su hora pasó.
     if (slot.expirada) return false;
     if (form.modality === 'CUPONERA') {
-      // Los bloqueados a mano sí; los de un evento no.
-      if (slot.status === 'BLOQUEADO') return !slot.event_id && slot.occupied < slot.capacity;
-      return slot.status !== 'OCUPADO';
+      // Llenos o bloqueados a mano sí, hasta 10; los de un evento no.
+      if (slot.status === 'BLOQUEADO' && slot.event_id) return false;
+      return slot.occupied < 10;
     }
     // La práctica no toma la salida: cualquier hora no bloqueada sirve de llegada.
     if (form.modality === 'PRACTICA') return slot.status !== 'BLOQUEADO';
@@ -1005,6 +1006,8 @@ export default function NewReservationPage() {
                   etiqueta = esCuponera && libre ? 'Bloqueado · solo cuponeras' : 'Bloqueado';
                   if (puedeCuponera && slot.occupied > 0) etiqueta += ` ${slot.occupied}/${slot.capacity}`;
                 }
+                else if (esCuponera && libre && slot.occupied >= slot.capacity)
+                  etiqueta = `Lleno ${slot.occupied}/${slot.capacity} · cuponeras`;
                 else if (slot.cerrada_por === 'vencida') etiqueta = 'Horario cerrado';
                 else if (slot.cerrada_por === 'carritos') etiqueta = 'Sin carritos';
                 // Una partida abierta que el campo ya cerró: sobran lugares,
@@ -1023,7 +1026,7 @@ export default function NewReservationPage() {
                     className={`horario ${
                       on
                         ? 'horario-seleccionado'
-                        : libre && slot.status === 'BLOQUEADO' && esCuponera
+                        : libre && esCuponera && (slot.status === 'BLOQUEADO' || slot.occupied >= slot.capacity)
                           ? '!border-amber-500 !bg-amber-100'
                           : libre
                             ? 'horario-disponible'
@@ -1047,7 +1050,7 @@ export default function NewReservationPage() {
                         className={`text-label-sm font-bold uppercase tracking-wider ${
                           on
                             ? 'text-secondary-fixed'
-                            : libre && slot.status === 'BLOQUEADO' && esCuponera
+                            : libre && esCuponera && (slot.status === 'BLOQUEADO' || slot.occupied >= slot.capacity)
                               ? 'text-amber-800'
                               : libre ? 'text-estado-ok-text' : 'text-outline'
                         }`}
