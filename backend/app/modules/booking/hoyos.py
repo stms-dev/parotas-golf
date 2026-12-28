@@ -1,8 +1,8 @@
 """Por qué hoyo sale cada reserva (regla del campo).
 
 En un mismo horario no salen más de cinco personas por hoyo. Hasta cinco van por
-el hoyo 1; de ahí en adelante se reparten entre el 1 y el 10. Se respeta el
-orden en que se apartó: quien llegó primero conserva el hoyo 1.
+el hoyo 1. De 6 a 9, cuatro por el 1 y el resto por el 10; 10 son 5 y 5. Se
+respeta el orden en que se apartó: quien llegó primero conserva el hoyo 1.
 """
 from sqlalchemy.orm import object_session
 
@@ -21,8 +21,8 @@ def repartir(tamanos):
         elif n <= libre10:
             a, b = 0, n
         elif n <= libre1 + libre10:
-            # Se parte a la mitad; con número impar, el mayor va al hoyo 1.
-            a = min(libre1, (n + 1) // 2)
+            # Tabla del campo: de 6 a 9 salen cuatro por el 1; 10 son 5 y 5.
+            a = min(libre1, 5 if n >= 10 else 4)
             b = n - a
             if b > libre10:
                 a, b = n - libre10, libre10

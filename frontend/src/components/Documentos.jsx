@@ -11,6 +11,7 @@
  * que no cuadre con la caja es peor que no tener ticket.
  */
 import Logo from './Logo';
+import { sinCuponera } from '../utils/cuponera';
 import { useEffect, useState } from 'react';
 
 import { correosApi } from '../api/client';
@@ -184,7 +185,10 @@ export function Responsiva({ reservation, onCerrar }) {
 
 /* ----------------------------------------------------------------- recibo */
 
-export function Recibo({ reservation, cuenta, onCerrar }) {
+export function Recibo({ reservation: original, cuenta: cuentaOriginal, onCerrar }) {
+  // Lo que cubre una cuponera va en ceros.
+  const reservation = sinCuponera(original);
+  const cuenta = reservation === original ? cuentaOriginal : null;
   const jugadores = reservation.players || [];
   // El acompañante no es un servicio: viene con la partida y se imprime junto
   // a los jugadores, aunque no juegue.
@@ -343,7 +347,7 @@ export function Recibo({ reservation, cuenta, onCerrar }) {
             {pagos.map((p) => (
               <li key={p.id} className="flex justify-between gap-3">
                 <span className="text-on-surface-variant">
-                  {p.method === 'EFECTIVO' ? 'Efectivo' : p.method === 'TARJETA' ? 'Tarjeta' : p.method === 'PAGO_EN_LINEA' ? 'Pago en línea' : 'Transferencia'}
+                  {p.method === 'EFECTIVO' ? 'Efectivo' : p.method === 'TARJETA' ? 'Tarjeta' : p.method === 'PAGO_EN_LINEA' ? 'Pago en línea' : p.method === 'CUPONERA' ? 'Cuponera' : 'Transferencia'}
                   {p.currency === 'USD'
                     ? ` · ${Number(p.amount).toFixed(2)} USD @ ${Number(p.exchange_rate_applied).toFixed(2)}`
                     : ''}
@@ -465,7 +469,7 @@ export function ReciboReplay({ reservation, replay, numero = 1, onCerrar }) {
             {pagos.map((p) => (
               <li key={p.id} className="flex justify-between gap-3">
                 <span className="text-on-surface-variant">
-                  {p.method === 'EFECTIVO' ? 'Efectivo' : p.method === 'TARJETA' ? 'Tarjeta' : p.method === 'PAGO_EN_LINEA' ? 'Pago en línea' : 'Transferencia'}
+                  {p.method === 'EFECTIVO' ? 'Efectivo' : p.method === 'TARJETA' ? 'Tarjeta' : p.method === 'PAGO_EN_LINEA' ? 'Pago en línea' : p.method === 'CUPONERA' ? 'Cuponera' : 'Transferencia'}
                   {p.currency === 'USD'
                     ? ` · ${Number(p.amount).toFixed(2)} USD @ ${Number(p.exchange_rate_applied).toFixed(2)}`
                     : ''}

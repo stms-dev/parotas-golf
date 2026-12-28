@@ -671,7 +671,7 @@ export default function CheckInPage() {
   const ausentes = jugadores.filter((p) => !arrivals[p.id]);
 
   const lineasPga = presentes
-    .filter((p) => pgaActivo && p.pga_code)
+    .filter((p) => pgaActivo && p.pga_code && !p.cuponera_uso_id)
     .map((p) => {
       const estado = pga[p.id] || {};
       const descuento =
@@ -679,8 +679,13 @@ export default function CheckInPage() {
       return { player: p, estado, descuento };
     });
 
+  // A quien ya se le canjeó su pase va en ceros: ni precio ni saldo.
+  const conPase = presentes.filter((p) => p.cuponera_uso_id).length;
+  const pagan = presentes.length - conPase;
   const greenFeesBruto = Number(
-    presentes.reduce((suma, p) => suma + Number(p.rate_applied || 0), 0).toFixed(2),
+    presentes
+      .reduce((suma, p) => suma + (p.cuponera_uso_id ? 0 : Number(p.rate_applied || 0)), 0)
+      .toFixed(2),
   );
   const descuentoPgaVigente = Number(
     lineasPga.reduce((suma, l) => suma + l.descuento, 0).toFixed(2),
@@ -720,7 +725,12 @@ export default function CheckInPage() {
       descuentoPgaVigente
     ).toFixed(2),
   );
-  const yaPagado = Number(reservation?.total_paid || 0);
+  // Dinero que ya entró; los pases no son dinero.
+  const yaPagado = Number(
+    (Number(reservation?.cubierto_cuponera || 0) > 0
+      ? reservation?.pagado_dinero
+      : reservation?.total_paid) || 0,
+  );
 
   /** Ya pagada: en juego o finalizada. Desde aquí nada se puede modificar. */
   const bloqueada = ['EN_JUEGO', 'COMPLETADA'].includes(reservation?.status);
@@ -740,7 +750,7 @@ export default function CheckInPage() {
   const porCobrar = enReplay
     ? Number(precioReplay.toFixed(2))
     : esFutura
-      ? Number(Math.max(Number(reservation?.total || 0) - yaPagado, 0).toFixed(2))
+      ? Number(Math.max(Number(reservation?.total || 0) - Number(reservation?.total_paid || 0), 0).toFixed(2))
       : Number(Math.max(totalPrevisto - yaPagado, 0).toFixed(2));
 
   const diferencia = Number((totalCapturado - porCobrar).toFixed(2));
@@ -756,7 +766,7 @@ export default function CheckInPage() {
   const conTarjeta = lineasDePago.some((p) => p.method === 'TARJETA');
   const cobroValido = porCobrar > 0 && faltante === 0 && !excedeSinEfectivo && (!conTarjeta || Boolean(tipoTarjeta));
   /** Ya no hay nada que cobrar: la partida quedó saldada. */
-  const saldada = bloqueada || (porCobrar === 0 && yaPagado > 0);
+  const saldada = bloqueada || (porCobrar === 0 && Number(reservation?.total_paid || 0) > 0);
   const mostrarCobro = enReplay || !saldada;
   /** Zona de práctica: no hay hoyos, ni replay, ni PGA. */
   const esPractica = reservation?.modality === 'PRACTICA';
@@ -1510,9 +1520,13 @@ export default function CheckInPage() {
                     <Linea
                       t={`${presentes.length}× ${esPractica ? 'Zona de práctica' : 'Green Fee base'}`}
                       nota={
-                        presentes.length
-                          ? `${presentes.length} @ ${mxn(greenFeesBruto / presentes.length)}`
-                          : 'nadie se ha presentado'
+                        !presentes.length
+                          ? 'nadie se ha presentado'
+                          : !pagan
+                            ? 'con cuponera'
+                            : `${pagan} @ ${mxn(greenFeesBruto / pagan)}${
+                                conPase ? ` · ${conPase} con cuponera` : ''
+                              }`
                       }
                       v={mxn(greenFeesBruto)}
                     />

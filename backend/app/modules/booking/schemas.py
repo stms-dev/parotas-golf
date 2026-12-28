@@ -304,6 +304,11 @@ class ReservationOut(BaseModel):
     # Por qué hoyo salen (1, 10 o repartidos).
     salida_hoyos: Optional[str] = None
 
+    # Lo que va por cuenta de una cuponera: en pantalla se muestra en ceros.
+    cubierto_cuponera: Decimal = Decimal("0.00")
+    jugadores_cuponera: List[int] = []
+    pagado_dinero: Decimal = Decimal("0.00")
+
     discount_code_applied: Optional[str]
     exchange_rate_applied: Decimal
     commission_rate_applied: Decimal
@@ -364,6 +369,7 @@ class ReservationListItem(BaseModel):
     player_count: int = 0
     total: Decimal
     balance: Decimal = Decimal("0.00")
+    con_cuponera: bool = False
     # Lo que le toca al hotel de esta reserva, en pesos. El porcentaje no
     # viaja: el hotel ve su monto, no la tasa con la que se calculó.
     commission_amount: Decimal = Decimal("0.00")

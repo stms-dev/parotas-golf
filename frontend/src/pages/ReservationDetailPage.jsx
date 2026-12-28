@@ -5,6 +5,7 @@ import { bookingApi, correosApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { Alert, Badge, Button, Card, Modal, Select, Spinner, Stat, Table, Textarea } from '../components/ui';
 import Icono from '../components/Icono';
+import { sinCuponera } from '../utils/cuponera';
 import { error as avisoError, exito, pedirCorreo } from '../utils/avisos';
 import {
   ESTADO_RESERVA, MODALIDAD, categoria, fecha, fechaHora, fechaLocal, hora, mxn, recorrido } from '../utils/format';
@@ -234,6 +235,8 @@ export default function ReservationDetailPage() {
     ['NO_SHOW', 'No se presentó'],
   ].filter(([clave]) => clave !== reservation.status);
 
+  // En pantalla, lo que cubre una cuponera va en ceros.
+  const v = sinCuponera(reservation);
   const lineaAcompanante = reservation.services.find((s) => s.service_code === 'ACOMPANANTE');
   const totalAcompanantes = Number(lineaAcompanante?.total || 0);
   const serviciosSinAcompanantes = reservation.services.filter((s) => s.service_code !== 'ACOMPANANTE');
@@ -260,12 +263,12 @@ export default function ReservationDetailPage() {
       <div className="grid gap-4 sm:grid-cols-4">
         <Stat label="Modalidad" value={MODALIDAD[reservation.modality]} hint={recorrido(reservation)} />
         <Stat label="Jugadores" value={reservation.players.length} hint={`${reservation.companions.length} acompañantes`} />
-        <Stat label="Total" value={mxn(reservation.total)} hint={`TC ${Number(reservation.exchange_rate_applied).toFixed(2)}`} />
+        <Stat label="Total" value={mxn(v.total)} hint={`TC ${Number(reservation.exchange_rate_applied).toFixed(2)}`} />
         <Stat
           label="Saldo"
-          value={mxn(reservation.balance)}
-          tone={Number(reservation.balance) > 0 ? 'alert' : 'default'}
-          hint={`Pagado ${mxn(reservation.total_paid)}`}
+          value={mxn(v.balance)}
+          tone={Number(v.balance) > 0 ? 'alert' : 'default'}
+          hint={`Pagado ${mxn(v.total_paid)}`}
         />
       </div>
 
@@ -418,7 +421,7 @@ export default function ReservationDetailPage() {
       <Card title="Jugadores">
         <Table
           columns={['Jugador', 'Categoría', 'Handicap/GHIN', 'Bastones', 'Tarifa', 'PGA', 'Final', 'Llegó']}
-          rows={reservation.players}
+          rows={v.players}
           renderRow={(player) => (
             <tr key={player.id}>
               <td className="px-3 py-2">
@@ -540,7 +543,7 @@ export default function ReservationDetailPage() {
         <dl className="space-y-2 text-body-lg">
           <div className="flex justify-between">
             <dt className="text-outline">Green Fee</dt>
-            <dd>{mxn(reservation.subtotal_green_fees)}</dd>
+            <dd>{mxn(v.subtotal_green_fees)}</dd>
           </div>
           {totalAcompanantes > 0 && (
             <div className="flex justify-between">
@@ -552,21 +555,21 @@ export default function ReservationDetailPage() {
             <dt className="text-outline">Servicios</dt>
             <dd>{mxn(Number(reservation.subtotal_services) - totalAcompanantes)}</dd>
           </div>
-          {Number(reservation.discount_amount) > 0 && (
+          {Number(v.discount_amount) > 0 && (
             <div className="flex justify-between text-error">
               <dt>Convenio {reservation.discount_code_applied}</dt>
-              <dd>−{mxn(reservation.discount_amount)}</dd>
+              <dd>−{mxn(v.discount_amount)}</dd>
             </div>
           )}
-          {Number(reservation.pga_discount_amount) > 0 && (
+          {Number(v.pga_discount_amount) > 0 && (
             <div className="flex justify-between text-primary-container">
               <dt>Beneficio PGA (individual)</dt>
-              <dd>−{mxn(reservation.pga_discount_amount)}</dd>
+              <dd>−{mxn(v.pga_discount_amount)}</dd>
             </div>
           )}
           <div className="flex justify-between border-t border-outline-variant/50 pt-2 text-base font-semibold">
             <dt>Total</dt>
-            <dd>{mxn(reservation.total)}</dd>
+            <dd>{mxn(v.total)}</dd>
           </div>
         </dl>
 

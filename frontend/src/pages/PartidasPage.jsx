@@ -351,7 +351,7 @@ export default function PartidasPage() {
                             debe ? 'text-estado-pend-text' : 'text-estado-ok-text'
                           }`}
                         >
-                          {debe ? mxn(row.balance) : 'Pagada'}
+                          {debe ? mxn(row.balance) : row.con_cuponera ? 'Cuponera' : 'Pagada'}
                         </span>
                       </td>
                     </tr>

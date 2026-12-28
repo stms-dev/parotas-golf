@@ -474,9 +474,15 @@ def cuerpo_recibo(reservation) -> tuple[str, str]:
     from app.modules.billing.models import pagos_de_la_reserva
     from app.shared.money import ZERO, money
 
+    from app.modules.billing.cubierto import cubierto_por_cuponera, es_cobro_en_dinero, venta_de
+
     cuando = _fecha_y_hora(reservation)
-    pagos = pagos_de_la_reserva(reservation)
+    # Lo que cubre una cuponera va en ceros.
+    cubierto = cubierto_por_cuponera(reservation) > ZERO
+    total = venta_de(reservation)
+    pagos = [p for p in pagos_de_la_reserva(reservation) if es_cobro_en_dinero(p)]
     pagado = money(sum((p.neto_mxn for p in pagos), start=ZERO))
+    canjeados = any(p.cuponera_uso_id for p in reservation.players)
 
     metodos = {
         "EFECTIVO": "Efectivo",
@@ -489,7 +495,7 @@ def cuerpo_recibo(reservation) -> tuple[str, str]:
         f"Gracias por su visita. Este es el comprobante de su partida.\n\n"
         f"Folio: {reservation.folio}\n"
         f"Fecha y hora: {cuando}\n"
-        f"Total: ${money(reservation.total)} MXN\n"
+        f"Total: ${total} MXN\n"
         f"Pagado: ${pagado} MXN\n\n"
         f"Comprobante interno de cobro; no es un comprobante fiscal.\n"
         f"Si requiere factura, solicítela en recepción.\n\n"
@@ -504,7 +510,8 @@ def cuerpo_recibo(reservation) -> tuple[str, str]:
         )
         + "</td>"
         f"<td style='padding:6px 0;border-bottom:1px solid #eeece6;text-align:right;"
-        f"font-family:ui-monospace,monospace'>${money(p.final_rate)}</td></tr>"
+        f"font-family:ui-monospace,monospace'>"
+        f"${money(0) if cubierto and (p.cuponera_uso_id or not canjeados) else money(p.final_rate)}</td></tr>"
         for p in reservation.players
         if p.arrived
     )

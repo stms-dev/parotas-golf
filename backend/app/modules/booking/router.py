@@ -10,6 +10,7 @@ from app.core.database import get_db
 from app.core.deps import RequirePermission, get_current_user, get_hotel_scope
 from app.core.permissions import Permission
 from app.modules.billing.models import pagos_de_la_reserva
+from app.modules.billing.cubierto import cubierto_por_cuponera, es_cobro_en_dinero, venta_de
 from app.modules.booking.hoyos import hoyos_de_salida
 from app.modules.booking.models import Reservation
 from app.modules.booking.schemas import (
@@ -278,6 +279,14 @@ def _reservation_out(reservation: Reservation, scope: Optional[int] = None) -> R
     paid, balance = _paid_and_balance(reservation)
     out.total_paid, out.balance = paid, balance
     out.salida_hoyos = hoyos_de_salida(reservation)
+    out.cubierto_cuponera = cubierto_por_cuponera(reservation)
+    if out.cubierto_cuponera > ZERO:
+        canjeados = [p.id for p in reservation.players if p.cuponera_uso_id]
+        out.jugadores_cuponera = canjeados or [p.id for p in reservation.players]
+        out.pagado_dinero = money(sum(
+            (p.neto_mxn for p in pagos_de_la_reserva(reservation) if es_cobro_en_dinero(p)),
+            start=ZERO,
+        ))
     return out
 
 
@@ -311,6 +320,14 @@ def _list_item(reservation: Reservation, scope: Optional[int] = None) -> Reserva
         out.balance = ZERO
         return out
     _, out.balance = _paid_and_balance(reservation)
+    if cubierto_por_cuponera(reservation) > ZERO:
+        pagado = money(sum(
+            (p.neto_mxn for p in pagos_de_la_reserva(reservation) if es_cobro_en_dinero(p)),
+            start=ZERO,
+        ))
+        out.total = venta_de(reservation)
+        out.balance = money(max(out.total - pagado, ZERO))
+        out.con_cuponera = True
     return out
 
 
