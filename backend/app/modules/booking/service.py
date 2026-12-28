@@ -53,10 +53,6 @@ from app.shared.money import ZERO, money, to_mxn
 logger = logging.getLogger(__name__)
 
 
-# Cuántos caben en una salida contando a los de cuponera.
-CUPO_CON_CUPONERA = 10
-
-
 class RecursosService:
     """Carritos y caddies del campo.
 
@@ -410,17 +406,15 @@ class ReservationService_:
         conocen. La única excepción es la partida abierta, que comparte salida
         solo con otras partidas abiertas hasta completar los cuatro jugadores.
         """
-        # Una cuponera (operaciones / administración) entra aunque el horario
-        # esté lleno, tomado por un grupo o bloqueado a mano: esa gente ya pagó.
-        # El tope es el total de la salida. Un bloqueo de evento no se salta.
-        if cuponera and not slot.replays and not (
-            slot.status == SlotStatus.BLOQUEADO and slot.event_id
-        ):
-            van = sum(len(r.players) for r in self.repo.active_reservations_in_slot(slot.id))
-            if van + players > CUPO_CON_CUPONERA:
+        # Una cuponera (operaciones / administración) sí puede apartar en un
+        # horario bloqueado a mano; el horario sigue bloqueado para los demás.
+        # Los bloqueos de un evento no se saltan.
+        if slot.status == SlotStatus.BLOQUEADO and cuponera and slot.event_id is None:
+            van = self.repo.count_active_in_slot(slot.id)
+            if van + players > slot.capacity:
                 raise BusinessRuleError(
-                    f"En las {slot.slot_time.strftime('%H:%M')} solo caben "
-                    f"{max(CUPO_CON_CUPONERA - van, 0)} jugador(es) más y se piden {players}"
+                    f"En las {slot.slot_time.strftime('%H:%M')} solo quedan "
+                    f"{max(slot.capacity - van, 0)} lugar(es) y se piden {players}"
                 )
             return
 
@@ -552,16 +546,7 @@ class ReservationService_:
             )
 
         # 3. Reglas de modalidad y cupo.
-        from app.core.permissions import Permission, role_has_permission
-
-        con_cuponera = bool(
-            data.cuponera_folio and data.cuponera_folio.strip()
-            and data.modality != BookingModality.PRACTICA
-            and role_has_permission(actor.role, Permission.CUPONERA_GESTIONAR)
-        )
-        # Con cuponera el tope es el de la salida (10), no el de la modalidad.
-        if not (con_cuponera and 1 <= len(data.players) <= CUPO_CON_CUPONERA):
-            self._validate_modality(data.modality, len(data.players))
+        self._validate_modality(data.modality, len(data.players))
 
         slot = self.slots.get_for_update(data.tee_slot_id)
         if not slot:
@@ -614,6 +599,13 @@ class ReservationService_:
             raise ValidationError("Solo puede haber un titular en la reserva")
 
         # La salida se valida ANTES de escribir nada.
+        from app.core.permissions import Permission, role_has_permission
+
+        con_cuponera = bool(
+            data.cuponera_folio and data.cuponera_folio.strip()
+            and data.modality != BookingModality.PRACTICA
+            and role_has_permission(actor.role, Permission.CUPONERA_GESTIONAR)
+        )
         self._assert_slot_available(
             slot, len(data.players), data.modality, cuponera=con_cuponera
         )
