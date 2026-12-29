@@ -160,6 +160,22 @@ def dashboard(
     except Exception:
         exchange_rate = Decimal("0.0000")
 
+    if scope is None:
+        # El efectivo de una cuponera cobrada ese día también está en la caja.
+        from app.modules.cuponeras.models import Cuponera
+        from app.modules.treasury.ventas import _fecha_local
+
+        en_efectivo = sum((
+            money(c.precio_total)
+            for c in db.execute(select(Cuponera).where(
+                Cuponera.pago_estado == "PAGADA", Cuponera.cancelada.is_(False),
+                Cuponera.pago_metodo == "EFECTIVO",
+            )).scalars()
+            if c.pagada_en and _fecha_local(c.pagada_en) == target
+        ), ZERO)
+        gross += en_efectivo
+        collected += en_efectivo
+
     if scope is not None:
         # El hotel cuenta con sus cuatro estados, igual que en su lista.
         S = ReservationStatus

@@ -142,7 +142,7 @@ export default function DashboardPage() {
               {fecha(date)}
             </span>
           </p>
-          <h1 className="font-serif text-display-lg leading-tight text-primary">
+          <h1 className="font-serif text-headline-lg leading-tight text-primary sm:text-display-lg">
             Panel de Campo & Tee Sheet
           </h1>
         </div>
@@ -220,7 +220,7 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+        <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3 2xl:grid-cols-6">
           <Cifra
             label="Horarios del día"
             valor={slots.length}
@@ -362,9 +362,9 @@ export default function DashboardPage() {
 
 function Cifra({ label, valor, pie, insignia }) {
   return (
-    <div className="rounded border border-outline-variant/50 bg-surface-container-low px-4 py-3">
+    <div className="rounded border border-outline-variant/50 bg-surface-container-low px-3 py-2.5 sm:px-4 sm:py-3">
       <p className="text-label-sm uppercase tracking-wider text-on-surface-variant">{label}</p>
-      <p className="mt-1 flex items-baseline gap-2">
+      <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
         <span className="font-serif text-headline-lg leading-none text-primary">{valor}</span>
         {insignia && (
           <span className="rounded bg-surface-container-high px-2 py-0.5 font-mono text-label-sm text-on-surface-variant">
@@ -395,11 +395,11 @@ function Franja({ slot, reservas, rate, ultima, puedeAsignar }) {
 
   return (
     <div
-      className={`flex flex-wrap items-center gap-4 px-5 py-4 ${
+      className={`flex flex-wrap items-center gap-3 px-3 py-3 sm:gap-4 sm:px-5 sm:py-4 ${
         (libre || abierta) && !deReplay && !enEspera && !sinCarritos ? 'bg-estado-ok-bg/40' : ''
       } ${vencida && reservas.length === 0 ? 'bg-surface-container-low/70 opacity-70' : ''}`}
     >
-      <div className="w-16 shrink-0">
+      <div className="w-12 shrink-0 sm:w-16">
         <p className="font-mono text-time-slot leading-tight text-primary">{hora(slot.slot_time)}</p>
         <p className="text-label-sm uppercase tracking-wider text-outline">
           {ultima ? 'Fin' : slot.tee}
@@ -413,7 +413,9 @@ function Franja({ slot, reservas, rate, ultima, puedeAsignar }) {
       />
 
       <div className="min-w-0 flex-1">
-        {bloqueada ? (
+        {/* Un horario bloqueado puede traer reservas (p. ej. de cuponera):
+            se ven igual, solo se avisa que la franja está bloqueada. */}
+        {bloqueada && reservas.length === 0 ? (
           <>
             <p className="flex flex-wrap items-center gap-2 text-title-md text-primary">
               {slot.event_name || 'Franja bloqueada'}
@@ -477,6 +479,12 @@ function Franja({ slot, reservas, rate, ultima, puedeAsignar }) {
                   <Etiqueta tono={estado.variant === 'ok' ? 'ok' : 'neutral'}>
                     {estado.label}
                   </Etiqueta>
+                  {r.con_cuponera && (
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap rounded bg-primary-container px-2 py-0.5 text-label-sm uppercase tracking-wider text-on-primary">
+                      <Icono nombre="pago" size={13} className="text-secondary-fixed" /> Cuponera
+                    </span>
+                  )}
+                  {bloqueada && <Etiqueta tono="neutral">Horario bloqueado</Etiqueta>}
                 </p>
                 <p className="text-body-md text-outline">
                   {r.player_count} jugadores · {MODALIDAD[r.modality]} · folio {r.folio}
@@ -488,8 +496,8 @@ function Franja({ slot, reservas, rate, ultima, puedeAsignar }) {
         )}
       </div>
 
-      <div className="shrink-0 text-right">
-        {reservas.length > 0 && !bloqueada ? (
+      <div className="w-full shrink-0 pl-[60px] text-left empty:hidden sm:w-auto sm:pl-0 sm:text-right">
+        {reservas.length > 0 ? (
           <>
             <p className="font-mono text-title-md text-primary">
               {mxn(reservas.reduce((t, r) => t + Number(r.total), 0))}

@@ -150,7 +150,7 @@ export default function TeeSheetPage() {
                           : slot.expirada
                           ? 'Horario pasado'
                           : slot.status === 'BLOQUEADO'
-                          ? slot.event_name || 'Bloqueado'
+                          ? `${slot.event_name || 'Bloqueado'}${slot.occupied ? ` · ${slot.occupied} jug.` : ''}`
                           : `${slot.available} de ${slot.capacity} libres`}
                       </p>
                       {/* Cualquier salida libre se puede asignar: los horarios

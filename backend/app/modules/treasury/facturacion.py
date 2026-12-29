@@ -345,7 +345,7 @@ def filas_de_facturacion(db: Session, inicio: date, fin: date) -> List[Dict]:
             fecha=dia, cliente=(c.titular_nombre or "").replace(" | ", " / "), concepto="Cuponera",
             producto=f"Cuponera {c.pases_total} pases {hoyos} hoyos", cantidad=1,
             total=c.precio_total, descuento=ZERO,
-            metodo="Factura Stripe" if c.pago_referencia else "Transferencia", folio=c.folio,
+            metodo="Efectivo" if c.pago_metodo == "EFECTIVO" else ("Factura Stripe" if c.pago_referencia else "Transferencia"), folio=c.folio,
         ))
 
     orden_concepto = {"Green Fee": 0, "Práctica": 1, "Servicio adicional": 2, "Replay": 3}

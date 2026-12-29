@@ -56,6 +56,9 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const ubicacion = useLocation();
   const [rate, setRate] = useState(null);
+  // En celular no cabe la barra lateral: el menú se abre encima de la pantalla.
+  const [cajon, setCajon] = useState(false);
+  useEffect(() => setCajon(false), [ubicacion.pathname]);
   // El menú plegado se recuerda: quien trabaja con el tee sheet abierto no
   // quiere volver a cerrarlo en cada pantalla.
   const [plegado, setPlegado] = useState(
@@ -130,6 +133,50 @@ export default function AppLayout() {
 
   return (
     <div className="flex min-h-screen">
+      {cajon && (
+        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menú">
+          <button type="button" aria-label="Cerrar menú" onClick={() => setCajon(false)} className="absolute inset-0 bg-black/40" />
+          <div className="absolute inset-y-0 left-0 flex w-[82%] max-w-[320px] flex-col overflow-y-auto bg-surface-container-lowest shadow-lg">
+            <div className="flex h-16 shrink-0 items-center justify-between border-b border-outline-variant/40 px-4">
+              <Logo alto={40} />
+              <button type="button" onClick={() => setCajon(false)} aria-label="Cerrar menú" className="p-2 text-outline">
+                <Icono nombre="cancelar" size={22} />
+              </button>
+            </div>
+            <p className="px-5 pt-4 text-title-md text-primary">{user?.full_name}</p>
+            <p className="px-5 pb-2 text-label-sm uppercase tracking-wider text-outline">
+              {isHotel ? user?.hotel_name || 'Hotel Asociado' : ROL[user?.role]}
+            </p>
+            <nav className="space-y-1 px-3 pb-6">
+              {items.map((item) => {
+                const excluida = (item.excluir || []).some((ruta) => ubicacion.pathname.startsWith(ruta));
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.exact}
+                    onClick={() => setCajon(false)}
+                    className={({ isActive }) =>
+                      `flex items-center gap-3 rounded px-3 py-3 text-body-lg ${
+                        isActive && !excluida ? 'bg-primary-container text-on-primary' : 'text-on-surface-variant'
+                      }`
+                    }
+                  >
+                    <Icono nombre={item.icono} size={20} />
+                    <span className="flex-1">{item.label}</span>
+                    {item.to === '/reservas' && porLlegar > 0 && (
+                      <span className="rounded bg-estado-pend-bg px-1.5 py-0.5 font-mono text-label-sm text-estado-pend-text">
+                        {porLlegar}
+                      </span>
+                    )}
+                  </NavLink>
+                );
+              })}
+            </nav>
+          </div>
+        </div>
+      )}
+
       {/* ------------------------------------------------- barra lateral */}
       <aside
         className={`hidden shrink-0 flex-col border-r border-outline-variant/50 bg-surface-container-lowest transition-[width] duration-200 lg:flex ${
@@ -240,7 +287,16 @@ export default function AppLayout() {
       <div className="flex min-w-0 flex-1 flex-col">
         {/* ------------------------------------------------ navbar superior */}
         <header className="sticky top-0 z-40 flex h-16 items-center justify-between gap-3 border-b border-outline-variant/50 bg-surface-container-lowest px-4 sm:gap-6 sm:px-8">
-          <div className="flex min-w-0 flex-1 items-center gap-6">
+          <div className="flex min-w-0 flex-1 items-center gap-3 lg:gap-6">
+            <button
+              type="button"
+              onClick={() => setCajon(true)}
+              aria-label="Abrir menú"
+              data-testid="menu-movil"
+              className="flex items-center gap-2 rounded border border-outline-variant px-3 py-2 text-title-md text-primary lg:hidden"
+            >
+              <Icono nombre="abrirMenu" size={18} /> Menú
+            </button>
             {/* Sin buscador global: cada pantalla busca lo suyo. El mostrador
                 entra por folio o pase QR, y el hotel por su propia lista. */}
             <div className="hidden items-center gap-2 text-body-md text-on-surface-variant lg:flex">

@@ -286,7 +286,7 @@ function Lista() {
 
       <div className="caja-lineas mt-3">
         <div className="overflow-x-auto">
-          <table className="tabla-lineas min-w-[900px] text-left">
+          <table className="tabla-lineas tabla-tarjetas text-left sm:min-w-[900px]">
             <thead>
               <tr className="text-label-sm uppercase tracking-wider text-outline">
                 <th className="px-3 py-3">Folio</th>
@@ -303,24 +303,24 @@ function Lista() {
               {lista?.length === 0 && <tr><td colSpan={7} className="px-3 py-6 text-center text-outline">Sin cuponeras</td></tr>}
               {pag.visibles.map((c) => (
                 <tr key={c.id}>
-                  <td className="px-3 py-3 font-mono text-body-md">{c.folio}</td>
-                  <td className="px-3 py-3">
+                  <td data-label="Folio" className="px-3 py-3 font-mono text-body-md">{c.folio}</td>
+                  <td data-label="Titular" className="px-3 py-3">
                     <span className="block text-body-lg">{c.titular_nombre}</span>
                     {c.empresa && <span className="text-label-sm text-outline">{c.empresa}</span>}
                   </td>
-                  <td className="px-3 py-3 text-right font-mono text-body-md">
+                  <td data-label="Pases" className="px-3 py-3 text-right font-mono text-body-md">
                     {c.saldo}<span className="text-outline"> / {c.pases_total}</span>
                     <span className="block text-label-sm text-outline">{modalidades(c)}</span>
                   </td>
-                  <td className="px-3 py-3 text-right font-mono text-body-md">
+                  <td data-label="Precio" className="px-3 py-3 text-right font-mono text-body-md">
                     {mxn(c.precio_total)}
                     {c.descuento_pct != null && Number(c.descuento_pct) > 0 && (
                       <span className="block text-label-sm text-estado-ok-text">-{Number(c.descuento_pct)}%</span>
                     )}
                   </td>
-                  <td className="px-3 py-3 text-body-md">{fecha(c.vence_el)}</td>
-                  <td className="px-3 py-3"><Estado valor={c.estado} /></td>
-                  <td className="px-3 py-3 text-right">
+                  <td data-label="Vigencia" className="px-3 py-3 text-body-md">{fecha(c.vence_el)}</td>
+                  <td data-label="Estado" className="px-3 py-3"><Estado valor={c.estado} /></td>
+                  <td data-label="" className="px-3 py-3 text-right">
                     <button onClick={() => setAbierta(c.id)} className={BOTON}>Abrir</button>
                   </td>
                 </tr>
@@ -420,7 +420,7 @@ function Detalle({ id, admin, onClose, onCambio }) {
             <Dato t="Pases" v={`${c.saldo} por usar de ${c.pases_total}`} />
             <Dato t="Precio" v={`${mxn(c.precio_total)} (${mxn(c.precio_por_pase)} por pase)`} />
             {c.precio_lista != null && <Dato t="A tarifa normal" v={`${mxn(c.precio_lista)}${c.descuento_pct != null ? ` · descuento ${Number(c.descuento_pct)}%` : ''}`} />}
-            <Dato t="Pago" v={c.pago_estado === 'PAGADA' ? `Pagada · ref. ${c.pago_referencia} · ${fechaHora(c.pagada_en)} · ${c.pago_confirmo_nombre}` : 'Pendiente de transferencia'} />
+            <Dato t="Pago" v={c.pago_estado === 'PAGADA' ? `Pagada · ${c.pago_metodo === 'EFECTIVO' ? 'efectivo' : 'transferencia'}${c.pago_referencia ? ` · ref. ${c.pago_referencia}` : ''} · ${fechaHora(c.pagada_en)} · ${c.pago_confirmo_nombre}` : 'Pendiente de pago'} />
             {c.empresa && <Dato t="Empresa" v={c.empresa} />}
             {(c.telefono || c.correo) && <Dato t="Contacto" v={[c.telefono, c.correo].filter(Boolean).join(' · ')} />}
             {c.correo_copia && <Dato t="Copia a" v={c.correo_copia} />}
@@ -494,13 +494,29 @@ function Dato({ t, v }) {
   );
 }
 
+function FormaDePago({ valor, onCambio }) {
+  return (
+    <div className="mt-2">
+      <span className={ETIQUETA}>Forma de pago</span>
+      <div className="flex gap-2">
+        {[['TRANSFERENCIA', 'Transferencia'], ['EFECTIVO', 'Efectivo']].map(([v, t]) => (
+          <button key={v} type="button" onClick={() => onCambio(v)} data-testid={`pago-${v}`}
+            className={valor === v ? BOTON_FUERTE : BOTON}>{t}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function Pago({ c, onClose, onListo }) {
   const [ref, setRef] = useState('');
+  const [metodo, setMetodo] = useState('TRANSFERENCIA');
+  const efectivo = metodo === 'EFECTIVO';
   const [enviando, setEnviando] = useState(false);
   async function enviar() {
     setEnviando(true);
     try {
-      const n = await cuponerasApi.pago(c.id, { referencia: ref.trim() });
+      const n = await cuponerasApi.pago(c.id, { metodo, referencia: ref.trim() || null });
       exito('Pago confirmado', `${n.folio} ya se puede usar.`);
       onListo(n);
     } catch (err) {
@@ -511,10 +527,11 @@ function Pago({ c, onClose, onListo }) {
   return (
     <Modal open title={`Confirmar pago de ${c.folio}`} onClose={onClose}
       footer={<><button onClick={onClose} className={BOTON}>Volver</button>
-        <button onClick={enviar} disabled={enviando || ref.trim().length < 3} className={BOTON_FUERTE}>Ya llegó la transferencia</button></>}>
-      <p className="mb-3 text-body-md text-on-surface-variant">Monto: {mxn(c.precio_total)}. Anota la referencia o clave de rastreo.</p>
-      <label>
-        <span className={ETIQUETA}>Referencia de la transferencia</span>
+        <button onClick={enviar} disabled={enviando || (!efectivo && ref.trim().length < 3)} className={BOTON_FUERTE}>{efectivo ? 'Recibí el efectivo' : 'Ya llegó la transferencia'}</button></>}>
+      <p className="mb-3 text-body-md text-on-surface-variant">Monto: {mxn(c.precio_total)}.</p>
+      <FormaDePago valor={metodo} onCambio={setMetodo} />
+      <label className="mt-3 block">
+        <span className={ETIQUETA}>{efectivo ? 'Nota o recibo (opcional)' : 'Referencia o clave de rastreo'}</span>
         <input value={ref} onChange={(e) => setRef(e.target.value)} className={CAMPO} autoFocus />
       </label>
     </Modal>
@@ -616,6 +633,7 @@ function Formulario({ inicial = null, onClose, onListo }) {
     vence_el: inicial?.vence_el || sumarMeses(12),
     notas: inicial?.notas || '',
     pagada: false,
+    pago_metodo: 'TRANSFERENCIA',
     pago_referencia: '',
     nota_cambio: '',
   }));
@@ -631,7 +649,7 @@ function Formulario({ inicial = null, onClose, onListo }) {
   const listo =
     f.titular_nombre.trim().length >= 3 && Number.isInteger(pases) && pases >= 1 && f.precio_total !== '' && precio >= 0 &&
     (f.hoyos_18 || f.hoyos_9) && f.vence_el && bloqueosOk && (lista == null || precio <= lista) &&
-    (edita ? f.nota_cambio.trim().length >= 3 : !f.pagada || f.pago_referencia.trim().length >= 3);
+    (edita ? f.nota_cambio.trim().length >= 3 : !f.pagada || f.pago_metodo === 'EFECTIVO' || f.pago_referencia.trim().length >= 3);
 
   async function enviar() {
     setEnviando(true);
@@ -645,7 +663,7 @@ function Formulario({ inicial = null, onClose, onListo }) {
     try {
       const c = edita
         ? await cuponerasApi.actualizar(inicial.id, { ...comun, nota_cambio: f.nota_cambio.trim() })
-        : await cuponerasApi.crear({ ...comun, pagada: f.pagada, pago_referencia: f.pagada ? f.pago_referencia.trim() : null });
+        : await cuponerasApi.crear({ ...comun, pagada: f.pagada, pago_metodo: f.pago_metodo, pago_referencia: f.pagada ? f.pago_referencia.trim() || null : null });
       exito(edita ? 'Cuponera actualizada' : 'Cuponera registrada', edita ? '' : `Folio ${c.folio}`);
       onListo(c);
     } catch (err) {
@@ -712,15 +730,18 @@ function Formulario({ inicial = null, onClose, onListo }) {
         ) : (
           <div className="rounded border border-outline-variant/60 bg-surface-container-low p-3">
             <label className="inline-flex items-center gap-2 text-body-lg">
-              <input type="checkbox" checked={f.pagada} onChange={poner('pagada')} /> Ya se pagó por transferencia
+              <input type="checkbox" checked={f.pagada} onChange={poner('pagada')} /> Ya se pagó
             </label>
             {f.pagada ? (
-              <label className="mt-2 block">
-                <span className={ETIQUETA}>Referencia de la transferencia</span>
-                <input value={f.pago_referencia} onChange={poner('pago_referencia')} className={CAMPO} />
-              </label>
+              <>
+                <FormaDePago valor={f.pago_metodo} onCambio={(m) => setF((x) => ({ ...x, pago_metodo: m }))} />
+                <label className="mt-2 block">
+                  <span className={ETIQUETA}>{f.pago_metodo === 'EFECTIVO' ? 'Nota o recibo (opcional)' : 'Referencia de la transferencia'}</span>
+                  <input value={f.pago_referencia} onChange={poner('pago_referencia')} className={CAMPO} />
+                </label>
+              </>
             ) : (
-              <p className="mt-1 text-body-md text-on-surface-variant">Queda pendiente de pago y no se puede usar hasta confirmar la transferencia.</p>
+              <p className="mt-1 text-body-md text-on-surface-variant">Queda pendiente de pago y no se puede usar hasta confirmarlo.</p>
             )}
           </div>
         )}

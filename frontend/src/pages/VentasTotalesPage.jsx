@@ -277,7 +277,7 @@ export default function VentasTotalesPage() {
           <section className="rounded-lg border border-outline-variant/40 bg-surface-container-lowest shadow-card">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/40 px-5 py-4">
               <h2 className="text-label-md uppercase tracking-wider text-primary">Detalle por periodo</h2>
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
                 <Selector
                   opciones={[{ key: 'TODAS', label: 'Todas las secciones' }, ...fuentes.map((f) => ({ key: f.clave, label: f.nombre }))]}
                   valor={seccion}
@@ -379,7 +379,7 @@ function Linea({ etiqueta, valor }) {
 
 function Selector({ opciones, valor, onElegir }) {
   return (
-    <div className="flex overflow-hidden rounded border border-outline-variant bg-surface-container-lowest">
+    <div className="flex max-w-full overflow-x-auto whitespace-nowrap rounded border border-outline-variant bg-surface-container-lowest">
       {opciones.map((o) => (
         <button
           key={o.key}

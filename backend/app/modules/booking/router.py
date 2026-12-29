@@ -328,6 +328,8 @@ def _list_item(reservation: Reservation, scope: Optional[int] = None) -> Reserva
         out.total = venta_de(reservation)
         out.balance = money(max(out.total - pagado, ZERO))
         out.con_cuponera = True
+    if reservation.cuponera_id:
+        out.con_cuponera = True
     return out
 
 

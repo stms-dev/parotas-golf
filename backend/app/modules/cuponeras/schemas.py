@@ -27,6 +27,7 @@ class CuponeraIn(BaseModel):
     notas: Optional[str] = Field(default=None, max_length=500)
     # Si ya llegó la transferencia al registrarla.
     pagada: bool = False
+    pago_metodo: Literal["TRANSFERENCIA", "EFECTIVO"] = "TRANSFERENCIA"
     pago_referencia: Optional[str] = Field(default=None, max_length=120)
 
 
@@ -50,7 +51,9 @@ class CuponeraUpdate(BaseModel):
 
 
 class PagoIn(BaseModel):
-    referencia: str = Field(min_length=3, max_length=120)
+    metodo: Literal["TRANSFERENCIA", "EFECTIVO"] = "TRANSFERENCIA"
+    # Obligatoria en transferencia; en efectivo puede ir vacía.
+    referencia: Optional[str] = Field(default=None, max_length=120)
 
 
 class NotaIn(BaseModel):
@@ -105,6 +108,7 @@ class CuponeraOut(BaseModel):
     fechas_bloqueadas: List[Bloqueo]
     pago_estado: str
     pago_referencia: Optional[str]
+    pago_metodo: str = "TRANSFERENCIA"
     pagada_en: Optional[datetime]
     pago_confirmo_nombre: Optional[str]
     cancelada: bool

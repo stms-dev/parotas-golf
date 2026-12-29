@@ -293,7 +293,7 @@ export default function PartidasPage() {
         ) : (
           <div className="caja-lineas border-0">
           <div className="overflow-x-auto">
-            <table className="tabla-lineas text-left">
+            <table className="tabla-lineas tabla-tarjetas text-left">
               <thead>
                 <tr className="text-on-surface-variant">
                   {['Folio', 'Titular / hotel', 'Salida', 'Partida', 'Estado', 'Total', 'Saldo'].map(
@@ -316,7 +316,7 @@ export default function PartidasPage() {
                   const debe = Number(row.balance) > 0;
                   return (
                     <tr key={row.id}>
-                      <td className="whitespace-nowrap px-3 py-3">
+                      <td data-label="Folio" className="whitespace-nowrap px-3 py-3">
                         <Link
                           to={`/reservas/${row.id}`}
                           className="font-mono text-body-lg text-primary hover:underline"
@@ -324,7 +324,7 @@ export default function PartidasPage() {
                           {row.folio}
                         </Link>
                       </td>
-                      <td className="max-w-0 truncate px-3 py-3">
+                      <td data-label="Titular" className="max-w-0 truncate px-3 py-3">
                         <span className="block truncate text-title-md text-primary">
                           {row.holder_name}
                         </span>
@@ -332,20 +332,20 @@ export default function PartidasPage() {
                           {row.hotel_name}
                         </span>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-body-lg text-on-surface-variant">
+                      <td data-label="Salida" className="whitespace-nowrap px-3 py-3 text-body-lg text-on-surface-variant">
                         {fechaCorta(row.slot_date)}
                         <span className="ml-1.5 font-mono">{hora(row.slot_time)}</span>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-body-md text-outline">
+                      <td data-label="Partida" className="whitespace-nowrap px-3 py-3 text-body-md text-outline">
                         {MODALIDAD[row.modality]} · {row.player_count} pax · {row.holes}H
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3">
+                      <td data-label="Estado" className="whitespace-nowrap px-3 py-3">
                         <Badge variant={estado.variant}>{estado.label}</Badge>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right font-mono text-body-lg text-primary">
+                      <td data-label="Total" className="whitespace-nowrap px-3 py-3 text-right font-mono text-body-lg text-primary">
                         {mxn(row.total)}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right">
+                      <td data-label="Saldo" className="whitespace-nowrap px-3 py-3 text-right">
                         <span
                           className={`font-mono text-body-lg ${
                             debe ? 'text-estado-pend-text' : 'text-estado-ok-text'

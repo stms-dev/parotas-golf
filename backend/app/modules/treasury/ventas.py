@@ -192,7 +192,7 @@ def desglose(db: Session, inicio: date, fin: date, agrupar: str = "dia",
     for c in db.execute(consulta_cup).scalars():
         dia = _fecha_local(c.pagada_en)
         if inicio <= dia <= fin:
-            _asentar(fila_de(dia, "CUPONERAS"), "TRANSFERENCIA", "MXN", c.precio_total, c.precio_total, ZERO)
+            _asentar(fila_de(dia, "CUPONERAS"), c.pago_metodo, "MXN", c.precio_total, c.precio_total, ZERO)
 
     lista: List[dict] = []
     for clave in sorted(periodos):

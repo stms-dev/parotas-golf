@@ -110,6 +110,17 @@ class CashSessionService:
             else:
                 transfer += amount
 
+        # Cuponeras cobradas en efectivo en este turno.
+        from app.modules.cuponeras.models import Cuponera
+
+        cuponeras = list(self.db.execute(
+            select(Cuponera).where(
+                Cuponera.cash_session_id == session.id, Cuponera.pago_estado == "PAGADA",
+                Cuponera.cancelada.is_(False), Cuponera.pago_metodo == "EFECTIVO",
+            )
+        ).scalars().all())
+        cash += sum((money(c.precio_total) for c in cuponeras), ZERO)
+
         return {
             "cash_mxn": money(cash),
             "card_mxn": money(card),
@@ -117,7 +128,7 @@ class CashSessionService:
             "online_mxn": money(online),
             "usd_cash_original": money(usd_cash),
             "total_mxn": money(cash + card + transfer + online),
-            "payment_count": len(payments),
+            "payment_count": len(payments) + len(cuponeras),
         }
 
     def close(

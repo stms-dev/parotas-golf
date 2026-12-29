@@ -251,3 +251,24 @@
 .font-mono {
   font-variant-numeric: tabular-nums;
 }
+
+/* En celular las tablas largas se leen como tarjetas: una por renglón, con el
+   nombre de cada dato a la izquierda, sin tener que deslizar de lado. */
+@media screen and (max-width: 639px) {
+  .tabla-tarjetas thead { display: none; }
+  .tabla-tarjetas,
+  .tabla-tarjetas tbody,
+  .tabla-tarjetas tr { display: block; width: 100%; }
+  .tabla-tarjetas tbody tr { padding: 0.5rem 0; border-bottom: 1px solid #c1c8c3; }
+  .tabla-tarjetas tbody td {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; column-gap: 0.25rem;
+    width: 100%; max-width: none; border: 0; padding: 0.25rem 0.75rem;
+    text-align: right; white-space: normal;
+  }
+  .tabla-tarjetas tbody td[data-label]::before {
+    content: attr(data-label); flex-shrink: 0; text-align: left; margin-right: auto;
+    font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: #717974;
+  }
+  .tabla-tarjetas tbody td[data-label='']::before { content: none; }
+  .tabla-tarjetas tbody td[colspan] { justify-content: center; text-align: center; }
+}

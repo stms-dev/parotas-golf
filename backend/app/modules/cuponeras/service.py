@@ -62,7 +62,7 @@ def motivo_bloqueo(c: Cuponera, dia: Optional[date] = None) -> Optional[str]:
     if est == "CANCELADA":
         return "La cuponera está cancelada"
     if est == "PENDIENTE_PAGO":
-        return "La transferencia todavía no está confirmada"
+        return "El pago (transferencia o efectivo) todavía no está confirmado"
     if est == "VENCIDA":
         return f"Venció el {c.vence_el.strftime('%d/%m/%Y')}"
     if est == "AGOTADA":
@@ -164,8 +164,10 @@ class Cuponeras:
             raise ValidationError("La vigencia no puede ser una fecha pasada")
         if datos.precio_lista is not None and datos.precio_total > datos.precio_lista:
             raise ValidationError("El precio de la cuponera no puede ser mayor al de tarifa normal")
-        if datos.pagada and not (datos.pago_referencia or "").strip():
-            raise ValidationError("Para marcarla como pagada escriba la referencia de la transferencia")
+        if datos.pagada:
+            self._exigir_referencia(datos.pago_metodo, datos.pago_referencia)
+        # El turno se toma antes de crear nada: abrirlo confirma la transacción.
+        turno = self._turno_para(datos.pago_metodo, actor) if datos.pagada else None
 
         c = Cuponera(
             folio="TMP",
@@ -186,11 +188,7 @@ class Cuponeras:
             creada_por_id=actor.id,
         )
         if datos.pagada:
-            c.pago_estado = "PAGADA"
-            c.pago_referencia = datos.pago_referencia.strip()
-            c.pagada_en = ahora()
-            c.pago_confirmo_nombre = actor.full_name
-            c.pago_confirmo_usuario_id = actor.id
+            self._marcar_pagada(c, datos.pago_metodo, datos.pago_referencia, turno, actor)
         self.db.add(c)
         self.db.flush()
         c.folio = f"CUP-{c.id:04d}"
@@ -204,20 +202,41 @@ class Cuponeras:
         self.avisar_tarjeta(c)
         return c
 
-    def confirmar_pago(self, cuponera_id: int, referencia: str, actor: User) -> Cuponera:
+    @staticmethod
+    def _exigir_referencia(metodo: str, referencia) -> None:
+        if metodo == "TRANSFERENCIA" and len((referencia or "").strip()) < 3:
+            raise ValidationError("Para marcarla como pagada escriba la referencia de la transferencia")
+
+    def _turno_para(self, metodo: str, actor: User):
+        """El efectivo entra al cajón: necesita turno de caja, como cualquier cobro."""
+        if metodo != "EFECTIVO":
+            return None
+        from app.modules.treasury.service import CashSessionService
+
+        return CashSessionService(self.db).get_or_open_today(actor).id
+
+    def _marcar_pagada(self, c: Cuponera, metodo: str, referencia, turno, actor: User) -> None:
+        c.pago_estado = "PAGADA"
+        c.pago_metodo = metodo
+        c.cash_session_id = turno
+        c.pago_referencia = (referencia or "").strip() or None
+        c.pagada_en = ahora()
+        c.pago_confirmo_nombre = actor.full_name
+        c.pago_confirmo_usuario_id = actor.id
+
+    def confirmar_pago(self, cuponera_id: int, referencia, actor: User, metodo: str = "TRANSFERENCIA") -> Cuponera:
         c = self.obtener(cuponera_id)
         if c.cancelada:
             raise BusinessRuleError("La cuponera está cancelada")
         if c.pago_estado == "PAGADA":
             raise BusinessRuleError("Esa cuponera ya está pagada")
-        c.pago_estado = "PAGADA"
-        c.pago_referencia = referencia.strip()
-        c.pagada_en = ahora()
-        c.pago_confirmo_nombre = actor.full_name
-        c.pago_confirmo_usuario_id = actor.id
+        self._exigir_referencia(metodo, referencia)
+        turno = self._turno_para(metodo, actor)
+        self._marcar_pagada(c, metodo, referencia, turno, actor)
         self.audit.log(
             user=actor, action=AuditAction.PAGO, module=MODULO, entity="Cuponera", entity_id=c.id,
-            description=f"Pago confirmado de {c.folio} · ${c.precio_total} · ref. {c.pago_referencia}",
+            description=f"Pago confirmado de {c.folio} · ${c.precio_total} · {metodo.lower()}"
+                        + (f" · ref. {c.pago_referencia}" if c.pago_referencia else ""),
         )
         self.db.commit()
         self.db.refresh(c)

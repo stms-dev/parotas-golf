@@ -37,7 +37,7 @@ def _completa(c, con_usos: bool = True) -> CuponeraOut:
         hoyos_18=c.hoyos_18, hoyos_9=c.hoyos_9, precio_total=c.precio_total, precio_lista=c.precio_lista,
         descuento_pct=descuento, precio_por_pase=money(Decimal(c.precio_total) / c.pases_total),
         vence_el=c.vence_el, fechas_bloqueadas=bloqueos_de(c), pago_estado=c.pago_estado,
-        pago_referencia=c.pago_referencia, pagada_en=c.pagada_en, pago_confirmo_nombre=c.pago_confirmo_nombre,
+        pago_referencia=c.pago_referencia, pago_metodo=c.pago_metodo, pagada_en=c.pagada_en, pago_confirmo_nombre=c.pago_confirmo_nombre,
         cancelada=c.cancelada, cancelada_en=c.cancelada_en, cancelada_por=c.cancelada_por,
         cancelada_nota=c.cancelada_nota, notas=c.notas, creada_por_nombre=c.creada_por_nombre,
         created_at=c.created_at, estado=estado_de(c), usos=_usos(c) if con_usos else [],
@@ -82,7 +82,7 @@ def detalle(cuponera_id: int, db: Session = Depends(get_db), _: User = Depends(G
 
 @router.post("/{cuponera_id}/pago", response_model=CuponeraOut)
 def confirmar_pago(cuponera_id: int, data: PagoIn, db: Session = Depends(get_db), actor: User = Depends(GESTIONAR)):
-    return _completa(Cuponeras(db).confirmar_pago(cuponera_id, data.referencia, actor))
+    return _completa(Cuponeras(db).confirmar_pago(cuponera_id, data.referencia, actor, data.metodo))
 
 
 @router.post("/{cuponera_id}/reenviar", response_model=CuponeraOut)

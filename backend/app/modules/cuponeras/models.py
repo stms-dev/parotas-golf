@@ -47,6 +47,9 @@ class Cuponera(Base):
     # Se paga por transferencia: PENDIENTE hasta que se confirma.
     pago_estado: Mapped[str] = mapped_column(String(12), nullable=False, default="PENDIENTE", server_default="PENDIENTE")
     pago_referencia: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    # TRANSFERENCIA o EFECTIVO. El efectivo entra al turno de caja abierto.
+    pago_metodo: Mapped[str] = mapped_column(String(14), nullable=False, default="TRANSFERENCIA", server_default="TRANSFERENCIA")
+    cash_session_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
     pagada_en: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     pago_confirmo_nombre: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     pago_confirmo_usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
