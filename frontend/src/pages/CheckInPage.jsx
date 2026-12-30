@@ -803,6 +803,25 @@ export default function CheckInPage() {
   const porCubrir = (reservation?.players || []).filter((p) => arrivals[p.id] && !p.cuponera_uso_id);
   const cubrirN = cupFicha ? Math.min(porCubrir.length, cupFicha.saldo) : 0;
 
+  // Reserva apartada con cuponera y todavía sin pase usado: la cuenta se ve
+  // abierta. Se separa lo que paga el pase (igual que en el servidor) de lo
+  // que sí se cobra aparte, para que no parezca que se debe todo.
+  const faltaPase = Boolean(
+    !bloqueada && !enReplay && !esFutura && cubrirN > 0 && !cupFicha.motivo_bloqueo
+    && cupFicha.folio === reservation?.cuponera_folio,
+  );
+  const valorPases = (() => {
+    if (!faltaPase) return 0;
+    const bruto = porCubrir.slice(0, cubrirN).reduce(
+      (suma, p) => suma + Number(p.rate_applied || 0) - Number(p.pga_discount_applied || 0), 0,
+    );
+    const base = Number(reservation.subtotal_green_fees || 0);
+    const factor = base > 0 && convenio > 0 ? (base - convenio) / base : 1;
+    return Math.min(Number((bruto * factor).toFixed(2)), porCobrar);
+  })();
+  const aparte = Number((porCobrar - valorPases).toFixed(2));
+  const textoCubrir = `Cubrir ${cubrirN} jugador${cubrirN === 1 ? '' : 'es'} (${cubrirN} pase${cubrirN === 1 ? '' : 's'})`;
+
   async function aplicarCuponera() {
     if (!cupFicha || cubrirN < 1) return;
     const ok = await confirmar({
@@ -1665,10 +1684,20 @@ export default function CheckInPage() {
                     {/* El equivalente en dólares va aquí y no escondido en la
                         caja de pago: si el huésped paga en USD, es la cifra
                         que hay que teclear. */}
-                    {!saldada && porCobrar > 0 ? (
+                    {faltaPase ? (
+                      <div className="mt-2 space-y-1 border-t border-white/10 pt-2 font-mono text-body-lg text-secondary-fixed">
+                        <p className="flex justify-between gap-2">
+                          <span>La cuponera cubre</span><span>{mxn(valorPases)}</span>
+                        </p>
+                        <p className="flex justify-between gap-2">
+                          <span>Se cobra aparte</span>
+                          <span>{mxn(aparte)}{tasa > 0 && aparte > 0 ? ` ≈ ${usd(aparte / tasa)}` : ''}</span>
+                        </p>
+                      </div>
+                    ) : !saldada && porCobrar > 0 ? (
                       <p className="mt-2 flex flex-wrap items-baseline justify-between gap-2 border-t border-white/10 pt-2 font-mono text-body-lg text-secondary-fixed">
                         <span>
-                          {reservation.cuponera_folio && !conPase ? 'Por cubrir con cuponera' : 'Por cobrar ahora'}: {mxn(porCobrar)}
+                          Por cobrar ahora: {mxn(porCobrar)}
                         </span>
                         {tasa > 0 && <span className="text-primary-fixed">≈ {usd(porCobrar / tasa)}</span>}
                       </p>
@@ -1767,6 +1796,29 @@ export default function CheckInPage() {
                     </div>
                   </div>
                 ))}
+
+                {faltaPase && (
+                  <div data-testid="aviso-pase" className="rounded border-2 border-amber-500 bg-amber-50 p-4 text-amber-900">
+                    <p className="text-title-md">Paso 1: use el pase de la cuponera</p>
+                    <p className="mt-1 text-body-md">
+                      {aparte > 0
+                        ? <>Después cobre solo <strong>{mxn(aparte)}</strong>.</>
+                        : 'No hay nada más que cobrar.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={aplicarCuponera}
+                      disabled={saving || atiende.trim().length < 3}
+                      className="mt-3 w-full rounded bg-primary-container px-4 py-3 text-title-md text-on-primary shadow-card hover:bg-primary disabled:opacity-50"
+                    >
+                      {textoCubrir}
+                    </button>
+                    {atiende.trim().length < 3 && (
+                      <p className="mt-1.5 text-body-md">Primero escriba quién atiende.</p>
+                    )}
+
+                  </div>
+                )}
 
                 {/* ---------------------------------- tipo de cambio del día */}
                 <div className="rounded-lg border border-outline-variant/50 bg-surface-container-low px-5 py-4 shadow-card">
