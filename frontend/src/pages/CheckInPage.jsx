@@ -354,7 +354,7 @@ export default function CheckInPage() {
         texto:
           `<b>${cupFicha.folio}</b> tiene <b>${cupFicha.saldo}</b> pase${cupFicha.saldo === 1 ? '' : 's'} y ` +
           `${quedan} jugador${quedan === 1 ? '' : 'es'} que llegó todavía no está cubierto.<br>` +
-          'Use «Cubrir» en el recuadro de la cuponera antes de cobrar.<br><br>' +
+          'Use «Confirmar llegada» (descuenta el pase) antes de cobrar.<br><br>' +
           '¿Cobrar a todos de todos modos?',
         confirmar: 'Sí, cobrar normal',
         icono: 'warning',
@@ -828,6 +828,43 @@ export default function CheckInPage() {
     return Math.min(Number((bruto * factor).toFixed(2)), porCobrar);
   })();
   const aparte = Number((porCobrar - valorPases).toFixed(2));
+
+  // Con cuponera la cuenta sale en ceros desde antes de confirmar la llegada:
+  // quien va a entrar con pase no muestra precio. Solo cambia lo que se ve; el
+  // pase se descuenta al confirmar.
+  const pendienteCup = Boolean(
+    reservation?.cuponera_folio && !bloqueada && !enReplay
+    && ['PENDIENTE', 'CONFIRMADA', 'CHECK_IN'].includes(reservation?.status)
+    && !cupError && !cupFicha?.motivo_bloqueo,
+  );
+  const porPase = new Set(
+    pendienteCup
+      ? porCubrir.slice(0, cupFicha ? cubrirN : porCubrir.length).map((p) => p.id)
+      : [],
+  );
+  const tarifaPorPase = porCubrir
+    .filter((p) => porPase.has(p.id))
+    .reduce((suma, p) => suma + Number(p.rate_applied || 0), 0);
+  const greenFeesVista = Number((greenFeesBruto - tarifaPorPase).toFixed(2));
+  const pagaVista = pagan - porPase.size;
+  const lineasPgaVista = lineasPga.filter((l) => !porPase.has(l.player.id));
+  const pgaVista = Number(lineasPgaVista.reduce((suma, l) => suma + l.descuento, 0).toFixed(2));
+  const convenioVista = porPase.size && greenFeesBruto > 0
+    ? Number((convenio * (greenFeesVista / greenFeesBruto)).toFixed(2))
+    : convenio;
+  const totalVista = porPase.size
+    ? Number(Math.max(
+      greenFeesVista + (serviciosReserva - acompGuardado) + totalAcompanantes
+      + serviciosExtra - convenioVista - pgaVista, 0,
+    ).toFixed(2))
+    : totalPrevisto;
+  // El recuadro para escanear solo sale cuando hace falta: reserva sin
+  // cuponera, cuponera que no alcanza o que no se puede usar. En lo demás basta
+  // el botón de abajo.
+  const verRecuadroCup = !reservation?.cuponera_folio
+    || Boolean(cupError || cupFicha?.motivo_bloqueo)
+    || Boolean(cupFicha && cupFicha.saldo < porCubrir.length)
+    || Boolean(porCubrir.length && reservation?.players?.some((p) => p.cuponera_uso_id));
   
   async function aplicarCuponera() {
     if (!cupFicha || cubrirN < 1) return;
@@ -1220,7 +1257,7 @@ export default function CheckInPage() {
                 <div className="space-y-3 p-5">
                   {/* Cuponera: se escanea su código y se cubre el Green Fee de
                       quienes llegaron. Sin cuponera, esto no estorba. */}
-                  {!bloqueada && !esPractica && can('cuponera:canjear')
+                  {!bloqueada && !esPractica && can('cuponera:canjear') && verRecuadroCup
                     && ['PENDIENTE', 'CONFIRMADA', 'CHECK_IN'].includes(reservation.status) && (
                     <div className="rounded border border-outline-variant/60 bg-surface-container-low p-4">
                       <p className="text-label-md uppercase tracking-wider text-primary">
@@ -1228,7 +1265,7 @@ export default function CheckInPage() {
                       </p>
                       {reservation.cuponera_folio && (
                         <p className="mt-1 text-body-md text-on-surface-variant">
-                          Los pases ya están pagados: no se cobra el Green Fee. Use «Cubrir» para descontarlos.
+                          Los pases ya están pagados: no se cobra el Green Fee.
                         </p>
                       )}
                       <form onSubmit={buscarCuponera} className="mt-2 flex flex-wrap items-center gap-2">
@@ -1294,6 +1331,7 @@ export default function CheckInPage() {
                         estado={pga[bloque.players[0].id] || {}}
                         config={pgaConfig}
                         bloqueada={bloqueada}
+                        porPase={porPase.has(bloque.players[0].id)}
                         onLlegada={() => marcarLlegada(bloque.players[0].id)}
                         onDecidir={(d) => decidirPga(bloque.players[0].id, d)}
                       />
@@ -1307,6 +1345,7 @@ export default function CheckInPage() {
                             indice={reservation.players.indexOf(player) + 1}
                             llego={arrivals[player.id] || false}
                             bloqueada={bloqueada}
+                            porPase={porPase.has(player.id)}
                             onLlegada={() => marcarLlegada(player.id)}
                           />
                         ))}
@@ -1568,13 +1607,13 @@ export default function CheckInPage() {
                       nota={
                         !presentes.length
                           ? 'nadie se ha presentado'
-                          : !pagan
+                          : !pagaVista
                             ? 'con cuponera'
-                            : `${pagan} @ ${mxn(greenFeesBruto / pagan)}${
-                                conPase ? ` · ${conPase} con cuponera` : ''
+                            : `${pagaVista} @ ${mxn(greenFeesVista / pagaVista)}${
+                                conPase + porPase.size ? ` · ${conPase + porPase.size} con cuponera` : ''
                               }`
                       }
-                      v={mxn(greenFeesBruto)}
+                      v={mxn(greenFeesVista)}
                     />
 
                     {/* Quien no llegó no se cobra, pero sí se deja ver: el
@@ -1608,7 +1647,7 @@ export default function CheckInPage() {
 
                     {/* Cada credencial aceptada sale con nombre y código: así se
                         ve de dónde viene el descuento sin abrir otra pantalla. */}
-                    {lineasPga
+                    {lineasPgaVista
                       .filter((linea) => linea.descuento > 0)
                       .map((linea) => (
                         <Linea
@@ -1622,11 +1661,11 @@ export default function CheckInPage() {
                         />
                       ))}
 
-                    {convenio > 0 && (
+                    {convenioVista > 0 && (
                       <Linea
                         banda
                         t={`Convenio ${reservation.discount_code_applied || ''}`}
-                        v={`−${mxn(convenio)}`}
+                        v={`−${mxn(convenioVista)}`}
                         tono="text-secondary-fixed"
                       />
                     )}
@@ -1639,7 +1678,7 @@ export default function CheckInPage() {
                             ? presentes.length === 1 ? 'persona' : 'personas'
                             : presentes.length === 1 ? 'cupo' : 'cupos'
                         })`}
-                        v={mxn(greenFeesBruto - descuentoPgaVigente)}
+                        v={mxn(greenFeesVista - pgaVista)}
                       />
                     </div>
 
@@ -1670,11 +1709,11 @@ export default function CheckInPage() {
 
                     {/* El IVA ya viene en el precio: solo se desglosa. */}
                     <div className="space-y-2 border-t border-white/10 pt-2">
-                      <Linea t="Subtotal sin IVA" v={mxn(desgloseIva(totalPrevisto).base)} />
+                      <Linea t="Subtotal sin IVA" v={mxn(desgloseIva(totalVista).base)} />
                       <Linea
                         t={`IVA ${TASA_IVA}%`}
                         nota="incluido en el precio"
-                        v={mxn(desgloseIva(totalPrevisto).iva)}
+                        v={mxn(desgloseIva(totalVista).iva)}
                       />
                     </div>
                   </dl>
@@ -1693,25 +1732,21 @@ export default function CheckInPage() {
                         </p>
                         <p className="font-mono text-label-sm text-primary-fixed">
                           {tasa
-                            ? `Equivale a ${usd(totalPrevisto / tasa)} @ TC $${tasa.toFixed(2)}`
+                            ? `Equivale a ${usd(totalVista / tasa)} @ TC $${tasa.toFixed(2)}`
                             : ''}
                         </p>
                       </div>
-                      <p className="font-serif text-display-lg leading-none">{mxn(totalPrevisto)}</p>
+                      <p className="font-serif text-display-lg leading-none">{mxn(totalVista)}</p>
                     </div>
                     {/* El equivalente en dólares va aquí y no escondido en la
                         caja de pago: si el huésped paga en USD, es la cifra
                         que hay que teclear. */}
-                    {sinEfecto ? null : faltaPase ? (
-                      <div className="mt-2 space-y-1 border-t border-white/10 pt-2 font-mono text-body-lg text-secondary-fixed">
-                        <p className="flex justify-between gap-2">
-                          <span>La cuponera cubre</span><span>{mxn(valorPases)}</span>
-                        </p>
-                        <p className="flex justify-between gap-2">
-                          <span>Se cobra aparte</span>
-                          <span>{mxn(aparte)}{tasa > 0 && aparte > 0 ? ` ≈ ${usd(aparte / tasa)}` : ''}</span>
-                        </p>
-                      </div>
+                    {sinEfecto ? null : porPase.size ? (
+                      <p className="mt-2 border-t border-white/10 pt-2 font-mono text-body-lg text-secondary-fixed">
+                        {totalVista > 0
+                          ? `Por cobrar: ${mxn(totalVista)}${tasa > 0 ? ` ≈ ${usd(totalVista / tasa)}` : ''}`
+                          : 'Con cuponera · no se cobra nada'}
+                      </p>
                     ) : !saldada && porCobrar > 0 ? (
                       <p className="mt-2 flex flex-wrap items-baseline justify-between gap-2 border-t border-white/10 pt-2 font-mono text-body-lg text-secondary-fixed">
                         <span>
@@ -1851,7 +1886,7 @@ export default function CheckInPage() {
                   </div>
                   <p className="mt-1.5 font-mono text-body-md text-outline">
                     Moneda base MXN · equivalente total{' '}
-                    {tasa ? usd(totalPrevisto / tasa) : '—'}
+                    {tasa ? usd(totalVista / tasa) : '—'}
                     {rate?.effective_date ? ` · vigente ${rate.effective_date}` : ''}
                   </p>
                 </div>
@@ -2216,7 +2251,7 @@ export default function CheckInPage() {
  * Jugador con credencial profesional. Ocupa el ancho completo porque trae el
  * desglose de la tarifa y los dos botones con los que el mostrador decide.
  */
-function TarjetaPga({ player, indice, llego, estado, config, bloqueada, onLlegada, onDecidir }) {
+function TarjetaPga({ player, indice, llego, estado, config, bloqueada, onLlegada, onDecidir, porPase = false }) {
   const valida = estado.decision === 'valida';
   const rechazada = estado.decision === 'invalida';
   const descuento = valida ? descuentoPga(config, player.rate_applied) : 0;
@@ -2259,6 +2294,7 @@ function TarjetaPga({ player, indice, llego, estado, config, bloqueada, onLlegad
 
       {/* La credencial se revisa a mano: el sistema no consulta ningún padrón,
           solo guarda la decisión del mostrador y quién la tomó. */}
+      {!porPase && (
       <div className="mt-3 flex flex-wrap items-center gap-2.5 border-t border-outline-variant/40 pt-3">
         <span className="text-body-lg text-on-surface">
           ¿Trae su credencial vigente?
@@ -2275,18 +2311,19 @@ function TarjetaPga({ player, indice, llego, estado, config, bloqueada, onLlegad
           No
         </Opcion>
       </div>
+      )}
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 border-t border-outline-variant/40 pt-3 text-body-md">
         <span className="text-on-surface-variant">
-          Tarifa base: <span className="font-mono text-primary">{mxn(player.rate_applied)}</span>
+          {porPase ? 'Entra con cuponera' : <>Tarifa base: <span className="font-mono text-primary">{mxn(player.rate_applied)}</span></>}
         </span>
-        {descuento > 0 && (
+        {descuento > 0 && !porPase && (
           <span className="rounded bg-estado-ok-bg px-2.5 py-1 text-estado-ok-text">
             Descuento PGA: <span className="font-mono">−{mxn(descuento)}</span>
           </span>
         )}
         <span className="text-on-surface-variant">
-          Total: <span className="font-mono text-title-lg text-primary">{mxn(total)}</span>
+          Total: <span className="font-mono text-title-lg text-primary">{mxn(porPase ? 0 : total)}</span>
         </span>
       </div>
     </Recuadro>
@@ -2294,7 +2331,7 @@ function TarjetaPga({ player, indice, llego, estado, config, bloqueada, onLlegad
 }
 
 /** Jugador sin credencial: solo hay que marcar si llegó. */
-function TarjetaSimple({ player, indice, llego, bloqueada, onLlegada, practica = false }) {
+function TarjetaSimple({ player, indice, llego, bloqueada, onLlegada, practica = false, porPase = false }) {
   return (
     <Recuadro llego={llego} bloqueada={bloqueada} cubierta={Boolean(player.cuponera_uso_id)} onLlegada={onLlegada}>
       <div className="flex items-start justify-between gap-3">
@@ -2328,7 +2365,7 @@ function TarjetaSimple({ player, indice, llego, bloqueada, onLlegada, practica =
               }`
             : ''}
         </span>
-        <span className="font-mono text-title-md text-primary">{mxn(player.rate_applied)}</span>
+        <span className="font-mono text-title-md text-primary">{mxn(porPase ? 0 : player.rate_applied)}</span>
       </p>
     </Recuadro>
   );
@@ -2565,6 +2602,10 @@ function Linea({ t, nota, v, tono, icono, banda }) {
 function PagosDelTicket({ pagos }) {
   return pagos.map((p) => {
     const cambio = Number(p.change_mxn || 0);
+    // El pase no es dinero: se anota sin importe para que la cuenta no parezca cobrada.
+    if (p.method === 'CUPONERA') {
+      return <Linea key={p.id} t="Cubierto con cuponera" nota={p.reference} v="—" tono="text-primary-fixed" />;
+    }
     return (
       <div key={p.id} className="space-y-1">
         <Linea
