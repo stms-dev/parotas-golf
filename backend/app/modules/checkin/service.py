@@ -378,35 +378,12 @@ class CheckInService:
                 f"Solo quedan {cup.saldo} pase(s) en {cup.folio} y se quieren cubrir {len(elegidos)} jugador(es)"
             )
 
-        # Lo que vale el Green Fee de esos jugadores, con el convenio prorrateado.
-        bruto = money(sum((money(p.rate_applied) - money(p.pga_discount_applied) for p in elegidos), start=ZERO))
-        base = money(reservation.subtotal_green_fees)
-        if base > 0 and money(reservation.discount_amount) > 0:
-            bruto = money(bruto * (base - money(reservation.discount_amount)) / base)
-
-        uso = cuponeras.aplicar(
-            cup, len(elegidos), int(reservation.holes), reservation.folio, data.attended_by_name, actor,
-        )
-        pago = Payment(
-            reservation_id=reservation.id, cash_session_id=None, currency=Currency.MXN,
-            amount=bruto, exchange_rate_applied=Decimal("1.0000"), amount_mxn=bruto,
-            method=PaymentMethod.CUPONERA,
-            reference=f"{cup.folio} · {len(elegidos)} pase(s)", received_by_id=actor.id,
-        )
-        self.db.add(pago)
-        self.db.flush()
-        uso.payment_id = pago.id
-        for jugador in elegidos:
-            jugador.cuponera_uso_id = uso.id
-            jugador.arrived = True
-            jugador.arrived_at = jugador.arrived_at or datetime.utcnow()
-        if not reservation.cuponera_id:
-            reservation.cuponera_id = cup.id
+        uso = cuponeras.cubrir(reservation, cup, elegidos, data.attended_by_name, actor)
         self.audit.log(
             user=actor, action=AuditAction.CHECK_IN, module="cuponeras", entity="Cuponera", entity_id=cup.id,
             description=(
                 f"{reservation.folio}: {len(elegidos)} jugador(es) cubiertos con {cup.folio} "
-                f"(${bruto}) · quedan {cup.saldo} pases · {data.attended_by_name.strip()}"
+                f"· quedan {cup.saldo} pases · {data.attended_by_name.strip()}"
             ),
         )
         self.db.commit()

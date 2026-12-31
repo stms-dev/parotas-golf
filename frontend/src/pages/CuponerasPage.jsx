@@ -109,6 +109,19 @@ function Canje() {
   const listo = cup && !bloqueada && Number.isInteger(n) && n >= 1 && n <= cup.saldo && atendio.trim().length >= 3;
 
   async function canjear() {
+    // Aviso para no descontar dos veces a la misma gente.
+    const hoyIso = hoy();
+    const deHoy = (cup.usos || []).filter((u) => !u.anulado && String(u.fecha).slice(0, 10) === hoyIso);
+    if (deHoy.length) {
+      const detalle = deHoy.map((u) => `${plural(u.jugadores, 'pase')}${u.reserva_folio ? ` (${u.reserva_folio})` : ''}`).join(', ');
+      const seguir = await confirmar({
+        titulo: 'Hoy ya se descontaron pases',
+        texto: `De ${cup.folio} hoy ya van: <b>${detalle}</b>.<br>¿Descontar ${plural(n, 'pase')} más?`,
+        confirmar: 'Sí, son otras personas',
+        icono: 'warning',
+      });
+      if (!seguir) return;
+    }
     setEnviando(true);
     try {
       const nueva = await cuponerasApi.canjear(cup.id, {

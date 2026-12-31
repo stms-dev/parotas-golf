@@ -314,6 +314,7 @@ export default function PartidasPage() {
                 {pag.visibles.map((row) => {
                   const estado = ESTADO_RESERVA[row.status] || {};
                   const debe = Number(row.balance) > 0;
+                  const sinEfecto = ['CANCELADA', 'NO_SHOW'].includes(row.status);
                   return (
                     <tr key={row.id}>
                       <td data-label="Folio" className="whitespace-nowrap px-3 py-3">
@@ -351,7 +352,7 @@ export default function PartidasPage() {
                             debe ? 'text-estado-pend-text' : 'text-estado-ok-text'
                           }`}
                         >
-                          {debe ? mxn(row.balance) : row.con_cuponera ? 'Cuponera' : 'Pagada'}
+                          {sinEfecto ? '—' : debe ? mxn(row.balance) : row.con_cuponera ? 'Cuponera' : 'Pagada'}
                         </span>
                       </td>
                     </tr>

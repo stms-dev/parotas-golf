@@ -12,7 +12,7 @@ from app.modules.audit.service import AuditService
 from app.modules.cuponeras.models import Cuponera, CuponeraUso
 from app.modules.identity.models import User
 from app.shared.enums import AuditAction
-from app.shared.money import money
+from app.shared.money import ZERO, money
 from app.shared.tiempo import ahora, hoy
 
 MODULO = "cuponeras"
@@ -317,6 +317,73 @@ class Cuponeras:
         self.db.flush()
         return uso
 
+    def cubrir(self, reservation, c: Cuponera, jugadores: list, atendio: str, actor: User,
+               nota: Optional[str] = None) -> CuponeraUso:
+        """Descuenta un pase por jugador y deja su Green Fee pagado (sin confirmar)."""
+        from app.modules.billing.models import Payment
+        from app.shared.enums import Currency, PaymentMethod
+
+        # Lo que vale el Green Fee de esos jugadores, con el convenio prorrateado.
+        bruto = money(sum((money(p.rate_applied) - money(p.pga_discount_applied) for p in jugadores), start=ZERO))
+        base = money(reservation.subtotal_green_fees)
+        if base > 0 and money(reservation.discount_amount) > 0:
+            bruto = money(bruto * (base - money(reservation.discount_amount)) / base)
+
+        uso = self.aplicar(c, len(jugadores), int(reservation.holes), reservation.folio, atendio, actor, nota=nota)
+        # No pasa por caja: el dinero entró cuando se vendió la cuponera.
+        pago = Payment(
+            reservation_id=reservation.id, cash_session_id=None, currency=Currency.MXN,
+            amount=bruto, exchange_rate_applied=Decimal("1.0000"), amount_mxn=bruto,
+            method=PaymentMethod.CUPONERA,
+            reference=f"{c.folio} · {len(jugadores)} pase(s)", received_by_id=actor.id,
+        )
+        self.db.add(pago)
+        self.db.flush()
+        uso.payment_id = pago.id
+        for jugador in jugadores:
+            jugador.cuponera_uso_id = uso.id
+            jugador.arrived = True
+            jugador.arrived_at = jugador.arrived_at or datetime.utcnow()
+        if not reservation.cuponera_id:
+            reservation.cuponera_id = c.id
+        return uso
+
+    def _ligar_reservas_de_hoy(self, c: Cuponera, datos, actor: User) -> tuple[int, list]:
+        """Si el canje es de gente que reservó para hoy, se liga a su reserva.
+
+        Así la reserva queda pagada y con su llegada, y no se cobra ni se cierra
+        como no presentada. Devuelve cuántos pases se ligaron y sus usos.
+        """
+        from app.modules.booking.models import Reservation, TeeSlot
+        from app.shared.enums import ReservationStatus as E
+
+        consulta = (
+            select(Reservation).join(TeeSlot, Reservation.tee_slot_id == TeeSlot.id)
+            .where(
+                TeeSlot.slot_date == hoy(),
+                Reservation.status.in_([E.PENDIENTE, E.CONFIRMADA, E.CHECK_IN, E.NO_SHOW]),
+            ).order_by(TeeSlot.slot_time, Reservation.id)
+        )
+        folio = (datos.reserva_folio or "").strip().upper()
+        consulta = consulta.where(Reservation.folio == folio) if folio else consulta.where(
+            Reservation.cuponera_id == c.id
+        )
+        ligados, usos = 0, []
+        for r in self.db.execute(consulta).scalars().all():
+            if r.holes != datos.hoyos or (r.cuponera_id and r.cuponera_id != c.id):
+                continue
+            libres = [p for p in r.players if not p.cuponera_uso_id][: datos.jugadores - ligados]
+            if not libres:
+                continue
+            usos.append(self.cubrir(r, c, libres, datos.atendio, actor, nota=datos.nota))
+            ligados += len(libres)
+            if r.status != E.CHECK_IN:
+                r.status = E.CHECK_IN
+                r.checked_in_at = datetime.utcnow()
+                r.checked_in_by_id = actor.id
+                r.attended_by_name = datos.atendio.strip()
+        return ligados, usos
+
     def validar_para(self, c: Cuponera, hoyos: int, dia: Optional[date] = None) -> None:
         """Revisa que la cuponera sirva ese día y para esa modalidad."""
         razon = motivo_bloqueo(c, dia)
@@ -341,17 +408,23 @@ class Cuponeras:
             raise BusinessRuleError(
                 f"Solo quedan {c.saldo} pases y llegaron {datos.jugadores} jugadores"
             )
-        uso = self.aplicar(
-            c, datos.jugadores, datos.hoyos, datos.reserva_folio, datos.atendio, actor, nota=datos.nota,
-        )
+        ligados, usos = self._ligar_reservas_de_hoy(c, datos, actor)
+        if datos.jugadores > ligados:
+            usos.append(self.aplicar(
+                c, datos.jugadores - ligados, datos.hoyos,
+                None if ligados else datos.reserva_folio, datos.atendio, actor, nota=datos.nota,
+            ))
         self.audit.log(
             user=actor, action=AuditAction.CHECK_IN, module=MODULO, entity="Cuponera", entity_id=c.id,
             description=f"Canje en {c.folio}: {datos.jugadores} jugador(es), {datos.hoyos} hoyos · "
-                        f"quedan {c.saldo} · {uso.validado_por_nombre}",
+                        f"quedan {c.saldo} · {datos.atendio.strip()}"
+                        + (" · " + ", ".join(u.reserva_folio for u in usos if u.reserva_folio)
+                           if any(u.reserva_folio for u in usos) else ""),
         )
         self.db.commit()
         self.db.refresh(c)
-        self.avisar_uso(c, uso)
+        for uso in usos:
+            self.avisar_uso(c, uso)
         return c
 
     def anular_uso(self, uso_id: int, nota: str, actor: User) -> Cuponera:

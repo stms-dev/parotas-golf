@@ -752,7 +752,12 @@ export default function CheckInPage() {
   const porCobrar = enReplay
     ? Number(precioReplay.toFixed(2))
     : esFutura
-      ? Number(Math.max(Number(reservation?.total || 0) - Number(reservation?.total_paid || 0), 0).toFixed(2))
+      // Con cuponera, el Green Fee no se cobra por adelantado: va con pases.
+      ? Number(Math.max(
+        Number(reservation?.total || 0) - Number(reservation?.total_paid || 0)
+        - (reservation?.cuponera_folio && !(reservation?.payments || []).some((p) => p.method === 'CUPONERA')
+          ? Number(reservation?.cubierto_cuponera || 0) : 0), 0,
+      ).toFixed(2))
       : Number(Math.max(totalPrevisto - yaPagado, 0).toFixed(2));
 
   const diferencia = Number((totalCapturado - porCobrar).toFixed(2));
@@ -770,8 +775,11 @@ export default function CheckInPage() {
   /** Con cuponera los pases ya están pagados: los textos no hablan de cobro. */
   const conCuponera = Number(reservation?.cubierto_cuponera || 0) > 0;
   /** Ya no hay nada que cobrar: la partida quedó saldada. */
-  const saldada = bloqueada || (porCobrar === 0 && Number(reservation?.total_paid || 0) > 0);
-  const mostrarCobro = enReplay || !saldada;
+  const saldada = bloqueada || (porCobrar === 0
+    && (Number(reservation?.total_paid || 0) > 0 || (esFutura && Boolean(reservation?.cuponera_folio))));
+  /** No se presentó o se canceló: ya no se le cobra a nadie. */
+  const sinEfecto = ['NO_SHOW', 'CANCELADA'].includes(reservation?.status);
+  const mostrarCobro = enReplay || (!saldada && !sinEfecto);
   /** Zona de práctica: no hay hoyos, ni replay, ni PGA. */
   const esPractica = reservation?.modality === 'PRACTICA';
   /**
@@ -820,8 +828,7 @@ export default function CheckInPage() {
     return Math.min(Number((bruto * factor).toFixed(2)), porCobrar);
   })();
   const aparte = Number((porCobrar - valorPases).toFixed(2));
-  const textoCubrir = `Cubrir ${cubrirN} jugador${cubrirN === 1 ? '' : 'es'} (${cubrirN} pase${cubrirN === 1 ? '' : 's'})`;
-
+  
   async function aplicarCuponera() {
     if (!cupFicha || cubrirN < 1) return;
     const ok = await confirmar({
@@ -848,6 +855,17 @@ export default function CheckInPage() {
       setReservation(full);
       setCupFolio('');
       setCupFicha(null);
+      // Sin extras no hay nada más que hacer: se registra la llegada de una vez.
+      if (aparte <= 0 && addedServices.length === 0 && nuevosAcomp.length === 0) {
+        await checkinApi.perform(reservation.id, {
+          attended_by_name: atiende.trim(),
+          arrivals: Object.entries(arrivals).map(([id, arrived]) => ({ player_id: Number(id), arrived })),
+          companion_arrivals: Object.entries(llegadasAcomp).map(([id, arrived]) => ({ companion_id: Number(id), arrived })),
+          pga_validations: [], services: [], companions_added: [], payments: [],
+          allow_partial_payment: false,
+        });
+        await recargar();
+      }
       exito('Cuponera aplicada', `${cubrirN} pase${cubrirN === 1 ? '' : 's'} descontado${cubrirN === 1 ? '' : 's'}.`);
     } catch (err) {
       avisoError('No se pudo aplicar la cuponera', err.message);
@@ -1684,7 +1702,7 @@ export default function CheckInPage() {
                     {/* El equivalente en dólares va aquí y no escondido en la
                         caja de pago: si el huésped paga en USD, es la cifra
                         que hay que teclear. */}
-                    {faltaPase ? (
+                    {sinEfecto ? null : faltaPase ? (
                       <div className="mt-2 space-y-1 border-t border-white/10 pt-2 font-mono text-body-lg text-secondary-fixed">
                         <p className="flex justify-between gap-2">
                           <span>La cuponera cubre</span><span>{mxn(valorPases)}</span>
@@ -1799,11 +1817,11 @@ export default function CheckInPage() {
 
                 {faltaPase && (
                   <div data-testid="aviso-pase" className="rounded border-2 border-amber-500 bg-amber-50 p-4 text-amber-900">
-                    <p className="text-title-md">Paso 1: use el pase de la cuponera</p>
+                    <p className="text-title-md">Reserva con cuponera: confirme la llegada</p>
                     <p className="mt-1 text-body-md">
                       {aparte > 0
                         ? <>Después cobre solo <strong>{mxn(aparte)}</strong>.</>
-                        : 'No hay nada más que cobrar.'}
+                        : 'No se cobra nada.'}
                     </p>
                     <button
                       type="button"
@@ -1811,7 +1829,7 @@ export default function CheckInPage() {
                       disabled={saving || atiende.trim().length < 3}
                       className="mt-3 w-full rounded bg-primary-container px-4 py-3 text-title-md text-on-primary shadow-card hover:bg-primary disabled:opacity-50"
                     >
-                      {textoCubrir}
+                      Confirmar llegada (usa {cubrirN} pase{cubrirN === 1 ? '' : 's'})
                     </button>
                     {atiende.trim().length < 3 && (
                       <p className="mt-1.5 text-body-md">Primero escriba quién atiende.</p>
@@ -1840,7 +1858,14 @@ export default function CheckInPage() {
 
                 {/* Sin saldo no hay nada que cobrar: se dice, y el bloque de
                     captura desaparece para que nadie cobre dos veces. */}
-                {!mostrarCobro && esperaLlegada && esFutura ? (
+                {faltaPase && !enReplay ? null : sinEfecto ? (
+                  <div className="rounded-lg border border-outline-variant/50 bg-surface-container-low p-5 text-center shadow-card">
+                    <p className="font-serif text-headline-lg text-primary">
+                      {reservation.status === 'NO_SHOW' ? 'No se presentó' : 'Cancelada'}
+                    </p>
+                    <p className="text-body-lg text-on-surface-variant">No se cobra nada.</p>
+                  </div>
+                ) : !mostrarCobro && esperaLlegada && esFutura ? (
                   <div className="rounded-lg border border-estado-ok-border bg-estado-ok-bg p-5 text-center shadow-card">
                     <Icono nombre="verificado" size={26} className="mx-auto text-estado-ok-text" />
                     <p className="mt-1.5 font-serif text-headline-lg text-estado-ok-text">

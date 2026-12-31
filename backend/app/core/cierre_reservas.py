@@ -1,6 +1,6 @@
 """Cierre automático de reservas a las que nadie llegó y que nadie validó.
 
-Pasada la hora de la salida (más una tolerancia), una reserva que sigue
+Terminado el día de la salida, una reserva que sigue
 "por confirmar" o "confirmada" sin haber llegado a check-in se marca sola como
 NO_SHOW. Así no se queda colgada en el tablero ni ocupando el cupo.
 
@@ -8,11 +8,10 @@ NO_SHOW. Así no se queda colgada en el tablero ni ocupando el cupo.
   (no se devuelve ni se mueve).
 - Una apartada que sigue esperando su pago en línea (con `hold_expires_at`)
   no se toca aquí: su propio vencimiento la libera.
-- La tolerancia sale del ajuste `no_show_automatico_min` (120 minutos por
-  defecto; 0 lo apaga).
+- El ajuste `no_show_automatico_min` en 0 apaga el cierre.
 """
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -50,8 +49,9 @@ def cerrar_sin_presentarse(db: Session, momento: datetime | None = None) -> dict
     minutos = tolerancia_minutos(db)
     if minutos == 0:
         return {"cerradas": 0, "apagado": True}
-    ahora_local = momento or ahora()
-    limite = ahora_local - timedelta(minutes=minutos)
+    # El mostrador tiene todo el día para validar: solo se cierran las salidas
+    # de días anteriores.
+    hoy_ = (momento or ahora()).date()
 
     candidatas = db.execute(
         select(Reservation.id, TeeSlot.slot_date, TeeSlot.slot_time)
@@ -59,18 +59,16 @@ def cerrar_sin_presentarse(db: Session, momento: datetime | None = None) -> dict
         .where(
             Reservation.status.in_([ReservationStatus.PENDIENTE, ReservationStatus.CONFIRMADA]),
             Reservation.hold_expires_at.is_(None),
-            TeeSlot.slot_date <= limite.date(),
+            TeeSlot.slot_date < hoy_,
         )
     ).all()
 
     cerradas = 0
     for rid, dia, hora in candidatas:
-        if datetime.combine(dia, hora) > limite:
-            continue
         try:
             r = ReservationService_(db).cerrar_sin_presentarse(
                 rid,
-                f"No se presentó y nadie la validó pasados {minutos} min de su salida de las {hora.strftime('%H:%M')}.",
+                f"No se presentó y nadie la validó el día de su salida de las {hora.strftime('%H:%M')}.",
             )
             if r:
                 cerradas += 1
