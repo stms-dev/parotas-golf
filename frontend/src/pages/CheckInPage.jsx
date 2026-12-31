@@ -130,6 +130,7 @@ export default function CheckInPage() {
   // Cuponera: lo que se escaneó y su ficha (saldo, vigencia, si sirve hoy).
   const [cupFolio, setCupFolio] = useState('');
   const [cupFicha, setCupFicha] = useState(null);
+  const [invitados, setInvitados] = useState(0);
   const [cupError, setCupError] = useState('');
   const [cupBuscando, setCupBuscando] = useState(false);
   /** Por jugador: { decision: 'valida' | 'invalida' | null }. */
@@ -240,6 +241,7 @@ export default function CheckInPage() {
       setCupFolio('');
       setCupFicha(null);
       setCupError('');
+      setInvitados(0);
       // Reserva apartada con cuponera: se trae sola, así el mostrador solo
       // confirma y no se cobra por error lo que la cuponera ya cubre.
       if (
@@ -810,6 +812,13 @@ export default function CheckInPage() {
   /** Jugadores que llegaron y todavía no tienen su Green Fee cubierto. */
   const porCubrir = (reservation?.players || []).filter((p) => arrivals[p.id] && !p.cuponera_uso_id);
   const cubrirN = cupFicha ? Math.min(porCubrir.length, cupFicha.saldo) : 0;
+  // Si llegan más de los que se reservaron, se suben los pases ahí mismo: cada
+  // uno de más entra como invitado del titular.
+  const maxInvitados = cupFicha
+    ? Math.max(Math.min(cupFicha.saldo - cubrirN, 10 - (reservation?.players?.length || 0)), 0)
+    : 0;
+  const nInvitados = Math.min(invitados, maxInvitados);
+  const pases = cubrirN + nInvitados;
 
   // Reserva apartada con cuponera y todavía sin pase usado: la cuenta se ve
   // abierta. Se separa lo que paga el pase (igual que en el servidor) de lo
@@ -869,8 +878,10 @@ export default function CheckInPage() {
   async function aplicarCuponera() {
     if (!cupFicha || cubrirN < 1) return;
     const ok = await confirmar({
-      titulo: `¿Cubrir ${cubrirN} jugador${cubrirN === 1 ? '' : 'es'} con ${cupFicha.folio}?`,
-      texto: `Se descuentan ${cubrirN} pase${cubrirN === 1 ? '' : 's'} y quedan ${cupFicha.saldo - cubrirN}.${
+      titulo: `¿Usar ${pases} pase${pases === 1 ? '' : 's'} de ${cupFicha.folio}?`,
+      texto: `Se descuentan ${pases} pase${pases === 1 ? '' : 's'} y quedan ${cupFicha.saldo - pases}.${
+        nInvitados ? ` Se anotan ${nInvitados} invitado${nInvitados === 1 ? '' : 's'} en la reserva.` : ''
+      }${
         cubrirN < porCubrir.length ? ' Los demás pagan su Green Fee normal.' : ''
       }`,
       confirmar: 'Sí, descontar pases',
@@ -881,6 +892,7 @@ export default function CheckInPage() {
       await checkinApi.cuponera(reservation.id, {
         cuponera_folio: cupFicha.folio,
         player_ids: porCubrir.slice(0, cubrirN).map((p) => p.id),
+        invitados: nInvitados,
         attended_by_name: atiende.trim(),
       });
       // Se refresca la cuenta sin tocar las llegadas que el mostrador ya marcó.
@@ -890,6 +902,9 @@ export default function CheckInPage() {
       ]);
       setAccount(summary);
       setReservation(full);
+      // Los invitados recién anotados ya están en el mostrador.
+      setArrivals((previo) => Object.fromEntries(full.players.map((p) => [p.id, previo[p.id] ?? true])));
+      setInvitados(0);
       setCupFolio('');
       setCupFicha(null);
       // Sin extras no hay nada más que hacer: se registra la llegada de una vez.
@@ -903,7 +918,7 @@ export default function CheckInPage() {
         });
         await recargar();
       }
-      exito('Cuponera aplicada', `${cubrirN} pase${cubrirN === 1 ? '' : 's'} descontado${cubrirN === 1 ? '' : 's'}.`);
+      exito('Cuponera aplicada', `${pases} pase${pases === 1 ? '' : 's'} descontado${pases === 1 ? '' : 's'}.`);
     } catch (err) {
       avisoError('No se pudo aplicar la cuponera', err.message);
     } finally {
@@ -1331,7 +1346,7 @@ export default function CheckInPage() {
                         estado={pga[bloque.players[0].id] || {}}
                         config={pgaConfig}
                         bloqueada={bloqueada}
-                        porPase={porPase.has(bloque.players[0].id)}
+                        porPase={porPase.has(bloque.players[0].id) || Boolean(bloque.players[0].cuponera_uso_id)}
                         onLlegada={() => marcarLlegada(bloque.players[0].id)}
                         onDecidir={(d) => decidirPga(bloque.players[0].id, d)}
                       />
@@ -1345,7 +1360,7 @@ export default function CheckInPage() {
                             indice={reservation.players.indexOf(player) + 1}
                             llego={arrivals[player.id] || false}
                             bloqueada={bloqueada}
-                            porPase={porPase.has(player.id)}
+                            porPase={porPase.has(player.id) || Boolean(player.cuponera_uso_id)}
                             onLlegada={() => marcarLlegada(player.id)}
                           />
                         ))}
@@ -1858,13 +1873,37 @@ export default function CheckInPage() {
                         ? <>Después cobre solo <strong>{mxn(aparte)}</strong>.</>
                         : 'No se cobra nada.'}
                     </p>
+                    <div className="mt-3 flex items-center justify-between gap-3">
+                      <span className="text-title-md">Pases a usar</span>
+                      <span className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          aria-label="Un pase menos"
+                          onClick={() => setInvitados(nInvitados - 1)}
+                          disabled={saving || nInvitados < 1}
+                          className="h-11 w-11 rounded border border-amber-600 bg-white text-headline-lg leading-none disabled:opacity-40"
+                        >
+                          −
+                        </button>
+                        <span data-testid="pases-a-usar" className="min-w-[2ch] text-center font-mono text-headline-lg">{pases}</span>
+                        <button
+                          type="button"
+                          aria-label="Un pase más"
+                          onClick={() => setInvitados(nInvitados + 1)}
+                          disabled={saving || nInvitados >= maxInvitados}
+                          className="h-11 w-11 rounded border border-amber-600 bg-white text-headline-lg leading-none disabled:opacity-40"
+                        >
+                          +
+                        </button>
+                      </span>
+                    </div>
                     <button
                       type="button"
                       onClick={aplicarCuponera}
                       disabled={saving || atiende.trim().length < 3}
                       className="mt-3 w-full rounded bg-primary-container px-4 py-3 text-title-md text-on-primary shadow-card hover:bg-primary disabled:opacity-50"
                     >
-                      Confirmar llegada (usa {cubrirN} pase{cubrirN === 1 ? '' : 's'})
+                      Confirmar llegada (usa {pases} pase{pases === 1 ? '' : 's'})
                     </button>
                     {atiende.trim().length < 3 && (
                       <p className="mt-1.5 text-body-md">Primero escriba quién atiende.</p>

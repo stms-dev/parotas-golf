@@ -64,6 +64,9 @@ class CuponeraAplicarIn(BaseModel):
 
     cuponera_folio: str = Field(min_length=3, max_length=16)
     player_ids: List[int] = Field(min_length=1)
+    # Gente que llegó de más con la misma cuponera: se anotan como invitados del
+    # titular y gastan un pase cada uno.
+    invitados: int = Field(default=0, ge=0, le=9)
     attended_by_name: str = Field(min_length=3, max_length=120)
 
 

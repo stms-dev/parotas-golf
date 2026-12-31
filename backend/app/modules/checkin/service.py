@@ -15,7 +15,7 @@ from app.core.exceptions import BusinessRuleError, NotFoundError, ValidationErro
 from app.modules.audit.service import AuditService
 from app.modules.billing.models import Payment, ReplayTicket, pagos_de_la_reserva
 from app.modules.booking.models import Reservation, ReservationPlayer, ReservationService
-from app.modules.booking.service import ReservationService_
+from app.modules.booking.service import CUPO_CON_CUPONERA, ReservationService_
 from app.modules.booking.state_machine import assert_transition, estado_para_hotel
 from app.modules.catalog.service import (
     AdditionalServiceService,
@@ -378,6 +378,9 @@ class CheckInService:
                 f"Solo quedan {cup.saldo} pase(s) en {cup.folio} y se quieren cubrir {len(elegidos)} jugador(es)"
             )
 
+        if data.invitados:
+            elegidos += self._agregar_invitados(reservation, data.invitados, cup.saldo - len(elegidos))
+
         uso = cuponeras.cubrir(reservation, cup, elegidos, data.attended_by_name, actor)
         self.audit.log(
             user=actor, action=AuditAction.CHECK_IN, module="cuponeras", entity="Cuponera", entity_id=cup.id,
@@ -390,6 +393,39 @@ class CheckInService:
         self.db.refresh(reservation)
         cuponeras.avisar_uso(cup, uso)
         return reservation
+
+    def _agregar_invitados(self, reservation: Reservation, cuantos: int, pases_libres: int) -> list:
+        """Suma a la reserva la gente que llegó de más y va a entrar con pases."""
+        if cuantos > pases_libres:
+            raise BusinessRuleError("La cuponera no tiene pases suficientes para tantos invitados")
+        van = len(reservation.players)
+        if van + cuantos > CUPO_CON_CUPONERA:
+            raise BusinessRuleError(
+                f"Una reserva con cuponera admite hasta {CUPO_CON_CUPONERA} jugadores"
+            )
+        titular = next((p for p in reservation.players if p.is_holder), reservation.players[0])
+        tarifa = money(titular.rate_applied)
+        nuevos = [
+            ReservationPlayer(
+                full_name=f"Invitado {van + i} de {reservation.holder_name}"[:180],
+                category=titular.category, rate_applied=tarifa, final_rate=tarifa,
+                pga_discount_applied=ZERO, arrived=True, arrived_at=datetime.utcnow(),
+            )
+            for i in range(cuantos)
+        ]
+        # El convenio, si lo hay, se reparte igual entre los lugares nuevos.
+        bruto = money(tarifa * cuantos)
+        base = money(reservation.subtotal_green_fees)
+        convenio = money(reservation.discount_amount)
+        descuento = money(bruto * convenio / base) if base > 0 and convenio > 0 else ZERO
+        reservation.players.extend(nuevos)
+        reservation.subtotal_green_fees = money(base + bruto)
+        reservation.discount_amount = money(convenio + descuento)
+        reservation.total = money(money(reservation.total) + bruto - descuento)
+        reservation.carts_used = max(reservation.carts_used or 0, (van + cuantos + 1) // 2)
+        self.db.flush()
+        ReservationService_(self.db)._recalculate_slot(reservation.tee_slot)
+        return nuevos
 
     # ---------------------------------------------------------- pago anticipado
     def pago_anticipado(self, reservation_id: int, data: PagoAnticipadoRequest, actor: User) -> dict:
